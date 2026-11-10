@@ -6,9 +6,9 @@ import { conectarChat } from "@/src/composition";
 import type { ChatConnection, ChatStatus, Message } from "@/src/domain/chat";
 
 const suggestions = [
-  { title: "Resume una idea", prompt: "Ayúdame a resumir una idea en puntos clave." },
-  { title: "Explora un tema", prompt: "Quiero aprender sobre un tema nuevo. ¿Por dónde empiezo?" },
-  { title: "Organiza tu trabajo", prompt: "Ayúdame a organizar las tareas de mi proyecto." },
+  { title: "Resume un documento", prompt: "Resume los puntos principales de los documentos que cargué." },
+  { title: "Busca un dato", prompt: "Busca en mis documentos información sobre..." },
+  { title: "Compara fuentes", prompt: "¿Qué documentos hablan de...? Compara lo que dicen." },
 ];
 
 export function ChatView() {
@@ -19,6 +19,7 @@ export function ChatView() {
   const connectionRef = useRef<ChatConnection | null>(null);
   const [status, setStatus] = useState<ChatStatus>("connecting");
   const [error, setError] = useState("");
+  const [waiting, setWaiting] = useState(false);
   const [session, setSession] = useState(0);
 
   useEffect(() => {
@@ -28,13 +29,29 @@ export function ChatView() {
       if (!active) return;
       try {
         connection = conectarChat({
-          onMessage(content) {
-            if (active) setMessages((previous) => [
-              ...previous, { id: crypto.randomUUID(), role: "assistant", content },
+          onMessage(reply) {
+            if (!active) return;
+            setWaiting(false);
+            setMessages((previous) => [
+              ...previous,
+              {
+                id: crypto.randomUUID(),
+                role: "assistant",
+                content: reply.content,
+                sources: reply.sources,
+              },
             ]);
           },
-          onStatus(value) { if (active) setStatus(value); },
-          onError(message) { if (active) setError(message); },
+          onStatus(value) {
+            if (!active) return;
+            setStatus(value);
+            if (value === "disconnected") setWaiting(false);
+          },
+          onError(message) {
+            if (!active) return;
+            setWaiting(false);
+            setError(message);
+          },
         });
         connectionRef.current = connection;
       } catch {
@@ -54,17 +71,19 @@ export function ChatView() {
     if (conversation) {
       conversation.scrollTop = conversation.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, waiting]);
 
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
-    if (!content) return;
+    if (!content || waiting) return;
     setError("");
+    setWaiting(true);
     try {
       if (!connectionRef.current) throw new Error("El chat no está conectado.");
       connectionRef.current.send(content);
     } catch (error) {
+      setWaiting(false);
       setError(error instanceof Error ? error.message : "No se pudo enviar el mensaje.");
       return;
     }
@@ -80,6 +99,7 @@ export function ChatView() {
     setMessages([]);
     setDraft("");
     setError("");
+    setWaiting(false);
     connectionRef.current?.close();
     connectionRef.current = null;
     setStatus("connecting");
@@ -132,12 +152,18 @@ export function ChatView() {
           <div>
             <h1 id="chat-title" className="font-semibold">Chat con knowIA</h1>
             <p role="status" className="mt-1 text-xs text-foreground/50">
-              {status === "connected" ? "Conectado" : status === "connecting" ? "Conectando..." : "Desconectado"}
+              {waiting
+                ? "Buscando en los documentos..."
+                : status === "connected"
+                  ? "Conectado"
+                  : status === "connecting"
+                    ? "Conectando..."
+                    : "Desconectado"}
             </p>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden rounded-full bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-800 sm:inline-flex dark:text-amber-300">
-              Backend de prueba · Eco
+            <span className="hidden rounded-full bg-teal-600/10 px-3 py-1 text-xs font-medium text-teal-800 sm:inline-flex dark:text-teal-300">
+              RAG · Ollama + Qdrant
             </span>
             <Link href="/documentos" className="text-xs text-foreground/65 hover:underline md:hidden">
               Documentos
@@ -152,7 +178,7 @@ export function ChatView() {
         </header>
 
         <div ref={conversationRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {messages.length === 0 ? (
+          {messages.length === 0 && !waiting ? (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-5 py-10 text-center sm:px-8">
               <div aria-hidden="true" className="mb-6 flex size-16 items-center justify-center rounded-2xl bg-teal-600/10 text-xl font-semibold text-teal-700 dark:text-teal-300">
                 IA
@@ -188,12 +214,39 @@ export function ChatView() {
                   </div>
                   <div className={`min-w-0 max-w-[85%] rounded-2xl px-4 py-3 ${message.role === "user" ? "bg-teal-700 text-white" : "bg-foreground/5"}`}>
                     <p className={`mb-1 text-xs font-medium ${message.role === "user" ? "text-white/75" : "text-foreground/50"}`}>
-                      {message.role === "user" ? "Tú" : "Servidor · Eco"}
+                      {message.role === "user" ? "Tú" : "knowIA · Documentos"}
                     </p>
                     <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{message.content}</p>
+                    {message.role === "assistant" && message.sources && message.sources.length > 0 && (
+                      <div className="mt-3 border-t border-foreground/10 pt-2">
+                        <p className="text-xs font-medium text-foreground/50">Fuentes</p>
+                        <ul className="mt-1 space-y-1">
+                          {message.sources.map((source) => (
+                            <li
+                              key={`${source.index}-${source.source}-${source.chunk}`}
+                              className="break-words text-xs leading-5 text-foreground/60"
+                            >
+                              <span className="font-medium text-foreground/80">[{source.index}]</span>{" "}
+                              {source.source} · {source.area || "sin área"} · fragmento {source.chunk + 1}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
+              {waiting && (
+                <div className="flex gap-3" role="status">
+                  <div aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-teal-600/10 text-xs font-semibold text-teal-700 dark:text-teal-300">
+                    IA
+                  </div>
+                  <div className="rounded-2xl bg-foreground/5 px-4 py-3">
+                    <p className="mb-1 text-xs font-medium text-foreground/50">knowIA · Documentos</p>
+                    <p className="text-sm leading-7 text-foreground/60">Buscando en los documentos...</p>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -203,6 +256,7 @@ export function ChatView() {
           {status === "disconnected" && (
             <button type="button" onClick={() => {
               setError("");
+              setWaiting(false);
               setStatus("connecting");
               setSession((previous) => previous + 1);
             }} className="mx-auto mb-3 block rounded-lg border border-foreground/20 px-4 py-2 text-sm">
@@ -228,14 +282,14 @@ export function ChatView() {
               aria-describedby="chat-help"
               className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-6 outline-none placeholder:text-foreground/40"
             />
-            <button type="submit" disabled={!draft.trim() || status !== "connected"} aria-label="Enviar mensaje" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="submit" disabled={!draft.trim() || status !== "connected" || waiting} aria-label="Enviar mensaje" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed disabled:opacity-40">
               <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 19V5m-6 6 6-6 6 6" />
               </svg>
             </button>
           </form>
           <p id="chat-help" className="mx-auto mt-3 max-w-3xl text-center text-xs leading-5 text-foreground/45">
-            El servidor devuelve tus mensajes como eco; aún no hay IA conectada. Enter para enviar · Shift + Enter para un salto de línea.
+            Las respuestas se basan en los documentos que subiste. Si la información no está en ellos, knowIA no la inventa. Enter para enviar · Shift + Enter para un salto de línea.
           </p>
         </footer>
       </section>

@@ -1,10 +1,47 @@
 services:
+  # Base de datos vectorial para tus Embeddings
   qdrant:
     image: qdrant/qdrant:latest
+    container_name: qdrant_vector_db
     ports:
       - "6333:6333"
+      - "6334:6334" # Puerto gRPC opcional por si usas clientes rápidos en Python/Node
     volumes:
       - qdrant_data:/qdrant/storage
     restart: always
+
+  # Servidor del Modelo LLM Llama 3.1
+  modelo:
+    image: ollama/ollama:latest
+    container_name: llama3_1_cpu
+    ports:
+      - "11434:11434"
+    volumes:
+      - ./ollama_data:/root/.ollama
+    restart: always
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: '6.0'
+          memory: 12G
+
+  # Descarga los modelos una sola vez en el volumen de Ollama.
+  # El backend en Docker debe usar OLLAMA_BASE_URL=http://modelo:11434
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: ollama_init
+    depends_on:
+      modelo:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://modelo:11434
+    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull llama3.1"]
+    restart: "no"
+
 volumes:
   qdrant_data:
