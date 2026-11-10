@@ -4,10 +4,7 @@ from fastapi import UploadFile, Form
 router = APIRouter(prefix="/documentos", tags=["documentos"])
 
 @router.post("/")
-def carga_documentos(
-    file: UploadFile = File(...),
-    areas:str=Form(...)
-):
-
+def carga_documentos(file: UploadFile = File(...),areas:str=Form(...)):
+    
     almacenar_documentos(file, areas)
     return {"status": "ok"}

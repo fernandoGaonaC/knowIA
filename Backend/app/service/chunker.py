@@ -1,6 +1,11 @@
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-def chunk_text(text: str, chunk_size: int = 100) -> list[str]:
-    chunks = []
-    for i in range(0, len(text), chunk_size):
-        chunks.append(text[i:i + chunk_size])
+text_splitter = RecursiveCharacterTextSplitter(
+    chunk_size=1200,
+    chunk_overlap=200,
+    length_function=len,)
+
+
+def cortadorDocumento(str):
+    chunks = text_splitter.split_text(str)
     return chunks

@@ -1,7 +1,16 @@
-import getpass
+from langchain_google_genai import ChatGoogleGenerativeAI
+from dotenv import load_dotenv
 import os
-def _set_env(key:str)->None:
-    if key not in os.environ:
-        os.environ[key] = getpass.getpass(f"Enter value for {key}: ")
 
-_set_env("GEMINI_API_KEY")
+load_dotenv()
+
+
+def obtener_llm():
+
+    llm = ChatGoogleGenerativeAI(
+        model="gemini-3.6-flash",
+        temperature=0,
+        google_api_key=os.getenv("GEMINI_API_KEY")
+    )
+
+    return llm
