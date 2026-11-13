@@ -4,7 +4,6 @@ import tempfile
 import uuid
 from pathlib import Path
 from shutil import copyfileobj
-
 from fastapi import HTTPException, UploadFile, status
 from markitdown import MarkItDown
 
@@ -23,7 +22,7 @@ from app.service.vector_store import (
     eliminar_chunks_sobrantes,
 )
 
-DIRECTORIO_RAG = Path("./RAG")
+DIRECTORIO_RAG = Path("./documentos")
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 parser = MarkItDown()
 

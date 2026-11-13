@@ -6,7 +6,6 @@ def fabricar_agente(llm, tools):
         tools=tools,          
         system_prompt="""      
 Eres un agente consultor especializado en brindar asesoramiento experto.
-
 Tu responsabilidad es analizar solicitudes, consultar información y generar respuestas fundamentadas.
         """
     )

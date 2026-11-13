@@ -22,6 +22,7 @@ hyperframe==6.1.0
 idna==3.20
 jsonpatch==1.42
 jsonpointer==3.8
+langchain==1.4.9
 langchain-core==1.7.6
 langchain-protocol==0.0.20
 langchain-text-splitters==1.1.3

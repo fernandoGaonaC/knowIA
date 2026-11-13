@@ -1,10 +1,10 @@
-"""Generación de respuestas RAG con citas y fallback."""
-
 import re
 from dataclasses import dataclass, field
-
 from app.core.config_local import obtener_llm
+
 from app.rag.retrieval import ChunkRecuperado
+
+
 
 FALLBACK = "No encontré esa información en los documentos disponibles."
 
@@ -52,12 +52,30 @@ def _construir_prompt(pregunta: str, chunks: list[ChunkRecuperado]) -> str:
     )
 
 
+
 def generar_respuesta(
     pregunta: str,
     chunks: list[ChunkRecuperado],
 ) -> RespuestaRAG:
     """Genera una respuesta fundamentada y devuelve solo las fuentes citadas."""
     if not chunks:
+        return RespuestaRAG(respuesta=FALLBACK, fuentes=[])
+
+    try:
+        respuesta_llm = obtener_llm().invoke(_construir_prompt(pregunta, chunks))
+        contenido = getattr(respuesta_llm, "content", respuesta_llm)
+    except Exception as exc:  # noqa: BLE001 - dependencia externa
+        raise GenerationError(
+            f"No se pudo generar la respuesta con Ollama: {exc}"
+        ) from exc
+
+    return construir_respuesta(str(contenido), chunks)
+
+
+def construir_respuesta(contenido: str, chunks: list[ChunkRecuperado]) -> RespuestaRAG:
+    """Asocia a la respuesta final las fuentes recuperadas que cita."""
+    contenido = contenido.strip() or FALLBACK
+    if not chunks or contenido == FALLBACK:
         return RespuestaRAG(respuesta=FALLBACK, fuentes=[])
 
     fuentes = [
@@ -70,21 +88,6 @@ def generar_respuesta(
         )
         for indice, chunk in enumerate(chunks, start=1)
     ]
-
-    try:
-        respuesta_llm = obtener_llm().invoke(_construir_prompt(pregunta, chunks))
-        contenido = getattr(respuesta_llm, "content", respuesta_llm)
-        contenido = str(contenido).strip()
-    except Exception as exc:  # noqa: BLE001 - dependencia externa
-        raise GenerationError(
-            f"No se pudo generar la respuesta con Ollama: {exc}"
-        ) from exc
-
-    if not contenido:
-        contenido = FALLBACK
-
-    if contenido == FALLBACK:
-        return RespuestaRAG(respuesta=contenido, fuentes=[])
 
     citados = {
         int(indice)

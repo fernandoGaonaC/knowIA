@@ -1,34 +1,43 @@
 # Copilot Instructions
 
-knowIA is an AI-agent chatbox system (Spanish-language project). It is an early-stage monorepo: a FastAPI backend and a Next.js frontend, intended to be run together via `compose.yml`.
+knowIA is a Spanish-language AI chatbox monorepo. The frontend and backend are separate applications; `compose.yml` currently starts only the Qdrant vector database and Ollama model service.
 
-## Layout
+## Build, test, and lint
 
-- `Backend/` — Python FastAPI service. Only `requirements.txt` exists so far (FastAPI, Pydantic 2, Uvicorn, OpenTelemetry API); no app code, tests, or linter config yet. `Backend/.venv` is a local virtualenv (Python 3.14) — don't edit or search inside it.
-- `frontend/` — Next.js 16 (App Router, `app/` directory), React 19, TypeScript, Tailwind CSS 4.
-- `compose.yml`, `Backend/Dockerfile` — currently empty placeholders; `frontend/Dockerfile` also exists.
+Run frontend commands from `frontend/`:
 
-## Commands
-
-Frontend (run from `frontend/`):
-
-```
-npm run dev      # dev server
+```sh
+npm run dev
 npm run build
-npm run lint     # eslint (flat config in eslint.config.mjs)
+npm run lint
+npx eslint app/chat/page.tsx
 ```
 
-No test runner is configured yet.
+The last command lints one file; substitute the path to the file being changed.
 
-Backend (run from `Backend/`):
+Run the API from `Backend/` after installing its pinned dependencies with `pip install -r requirements.txt`:
 
+```sh
+python -m uvicorn app.main:app --reload
+python -m unittest discover -s tests
+python -m unittest discover -s tests -p test_chat_orquestador.py
 ```
-python -m venv .venv; .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn main:app --reload     # once an app module exists; adjust to the actual entrypoint
-```
 
-## Conventions
+Start local infrastructure from the repository root with `docker compose up -d qdrant modelo ollama-init`; Ollama must have the configured chat and embedding models available. `Backend/.env` supplies backend settings and should not be committed or printed.
 
-- **Next.js version warning:** `frontend/AGENTS.md` states this Next.js version has breaking changes versus common training data. Read the relevant guide in `frontend/node_modules/next/dist/docs/` before writing frontend code, and heed deprecation notices. `next dev` re-adds that AGENTS.md block automatically; commit it rather than removing it.
-- `requirements.txt` uses fully pinned (`==`) versions, including transitive dependencies; keep it pinned.
+## Architecture
+
+- `Backend/app/main.py` mounts the user, document, and chat routers and configures local frontend CORS. Routers in `app/api/` translate HTTP/WebSocket requests to service calls; business operations live mainly under `app/service/`.
+- Document uploads go through `service/Documentos.py`: MarkItDown extracts text from supported files, `service/chunker.py` splits it, `rag/embeddings.py` creates Ollama embeddings, and `service/vector_store.py` stores chunks in Qdrant. Collections are separated by normalized area, embedding model, and vector dimension.
+- The `/chat/ws` endpoint in `api/chat.py` calls `service/Consulta.py`, which invokes the LangGraph flow in `app/agents/orquestador/`. The consultor retrieves relevant chunks from Qdrant, and the graph routes the grounded answer through other agents according to the response type; the service returns the final answer and its sources.
+- Collaborator records use SQLite in `service/usuarios.py`; API schemas and models are in `app/schemas/` and `app/models/`.
+- `frontend/app/` contains Next.js App Router route shells. Feature UI lives in `src/presentation/`, use cases in `src/application/`, feature contracts/types in `src/domain/`, and HTTP/WebSocket adapters in `src/infrastructure/`. `src/composition.ts` wires use cases to adapters.
+
+## Repository-specific conventions
+
+- Backend identifiers and user-facing messages are predominantly Spanish. Preserve the existing domain vocabulary and route conventions when extending features.
+- Keep FastAPI routes thin and put document processing, storage, and other use-case logic in the service layer. Translate expected external-service failures into the existing domain/HTTP error patterns.
+- Keep the frontend boundaries intact: presentation calls application use cases, which depend on domain contracts; infrastructure implements those contracts and is wired in `src/composition.ts`.
+- Backend configuration is loaded from `Backend/.env`; frontend API calls use `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). Ollama and Qdrant endpoints/models are configurable through backend environment variables.
+- `Backend/requirements.txt` pins dependencies with `==`; preserve exact pins when changing that manifest.
+- Before changing frontend code, read the relevant guide under `frontend/node_modules/next/dist/docs/`. Next.js 16 has breaking changes, and `frontend/AGENTS.md` is generated again by `next dev`; retain its generated guidance block.

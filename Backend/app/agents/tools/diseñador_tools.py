@@ -1,5 +1,6 @@
-from langchain.tools import Tool
+from langchain_core.tools import tool
 
-@Tool
+@tool
 def diseñador_tool(mensaje:str):
+    """Proporciona una herramienta de apoyo para el diseñador."""
     return "Esta es una herramienta del diseñador"

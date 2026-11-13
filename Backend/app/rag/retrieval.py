@@ -1,4 +1,3 @@
-"""Recuperación de chunks relevantes desde Qdrant."""
 
 import os
 from dataclasses import dataclass
@@ -115,9 +114,9 @@ def recuperar_chunks(
 
     resultados: list[ChunkRecuperado] = []
     for coleccion in colecciones:
-        if not client.collection_exists(coleccion):
-            continue
         try:
+            if not client.collection_exists(coleccion):
+                continue
             puntos = buscar_vectores(
                 coleccion,
                 vector,

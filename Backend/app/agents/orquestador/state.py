@@ -1,15 +1,15 @@
-from typing import Annotated, Literal, TypedDict, Optional
+from typing import Annotated, Literal, TypedDict
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
+from app.rag.retrieval import ChunkRecuperado
 
-
-class OrquestadorEstado(TypedDict):
+class OrquestadorEstado(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
-
-    tipo_respuesta: Literal["simple","tecnica","compleja","diagrama"] 
-    es_proceso:bool
-    directriz_estilo: Optional[str]
-    resultado_escritor: Optional[str]
-    resultado_consultor: Optional[str]
-    resultado_arquitecto: Optional[str]
-    resultado_diseñador: Optional[str]
+    area: str | None
+    chunks: list[ChunkRecuperado]
+    ruta: Literal["simple", "tecnica", "compleja", "diagrama"]
+    directriz_estilo: str
+    consultor_resultado: str
+    resultado_escritor: str
+    resultado_arquitecto: str
+    resultado_disenador: str

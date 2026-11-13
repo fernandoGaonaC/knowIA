@@ -1,27 +1,21 @@
-"""Embeddings de chunks con Ollama.
-
-El modelo y la URL se configuran por entorno para que el proyecto funcione
-igual en local y dentro de Docker.
-"""
-
 import os
 from functools import lru_cache
 from pathlib import Path
-
 from dotenv import load_dotenv
 from langchain_ollama import OllamaEmbeddings
+
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 DEFAULT_MODEL = "nomic-embed-text"
 DEFAULT_BASE_URL = "http://localhost:11434"
+
 DEFAULT_DOCUMENT_PREFIX = "search_document: "
 DEFAULT_QUERY_PREFIX = "search_query: "
 
 
 class EmbeddingsError(RuntimeError):
     """Error controlado al generar embeddings."""
-
 
 @lru_cache(maxsize=1)
 def obtener_modelo_embeddings() -> str:

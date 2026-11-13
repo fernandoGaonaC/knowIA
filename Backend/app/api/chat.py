@@ -6,7 +6,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.rag.embeddings import EmbeddingsError
 from app.rag.generation import GenerationError, RespuestaRAG
-from app.rag.pipeline import responder
+from app.service.Consulta import consultar
 from app.rag.retrieval import RetrievalError
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,6 @@ def _serializar_fuentes(respuesta: RespuestaRAG) -> list[dict]:
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
-    # TODO: autenticar el WebSocket antes de exponer el RAG fuera de localhost.
     await websocket.accept()
     try:
         while True:
@@ -79,7 +78,7 @@ async def websocket_endpoint(websocket: WebSocket):
             )
 
             try:
-                respuesta = await asyncio.to_thread(responder, pregunta, area)
+                respuesta = await asyncio.to_thread(consultar, pregunta, area)
             except (EmbeddingsError, RetrievalError, GenerationError) as exc:
                 await websocket.send_json(
                     {"type": "error", "message": str(exc)}
