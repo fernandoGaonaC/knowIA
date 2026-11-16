@@ -24,9 +24,9 @@ if __name__ == "__main__":
                 content="Investiga qué es LangGraph y explica sus ventajas."
             )
         ],
-        "consultor_resultado": "",
+        "resultado_consultor": "",
         "resultado_escritor": ""
-    })
+    }, config={"configurable": {"thread_id": "prueba"}})
     
     # 🛠️ CONTROL DE ERRORES PARA MODELOS LOCALES (OLLAMA)
     # Evita que el script muera si Ollama no devuelve un JSON perfectamente formateado

@@ -1,12 +1,13 @@
-import asyncio
 import json
 import logging
+import re
+from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.rag.embeddings import EmbeddingsError
 from app.rag.generation import GenerationError, RespuestaRAG
-from app.service.Consulta import consultar
+from app.service.Consulta import consultar_stream
 from app.rag.retrieval import RetrievalError
 
 logger = logging.getLogger(__name__)
@@ -15,21 +16,27 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 MAX_PREGUNTA = 4000
 
 
-def _parsear_mensaje(data: str) -> tuple[str, str | None]:
-    """Acepta JSON {"question": "...", "area": "..."} o texto plano."""
+def _parsear_mensaje(data: str) -> tuple[str, str | None, str | None]:
+    """Acepta pregunta, área y session_id/thread_id opcionales, o texto plano."""
     try:
         payload = json.loads(data)
     except json.JSONDecodeError:
-        return data.strip(), None
+        return data.strip(), None, None
 
     if isinstance(payload, str):
-        return payload.strip(), None
+        return payload.strip(), None, None
     if not isinstance(payload, dict):
-        return "", None
+        return "", None, None
 
     pregunta = payload.get("question") or payload.get("content") or ""
     area = payload.get("area") or None
-    return str(pregunta).strip(), str(area).strip() if area else None
+    session_id = payload.get("session_id", payload.get("thread_id"))
+    if session_id is not None and (
+        not isinstance(session_id, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", session_id)
+    ):
+        raise ValueError("session_id debe ser un identificador de 1 a 128 caracteres.")
+    return str(pregunta).strip(), str(area).strip() if area else None, session_id
 
 
 def _serializar_fuentes(respuesta: RespuestaRAG) -> list[dict]:
@@ -48,10 +55,15 @@ def _serializar_fuentes(respuesta: RespuestaRAG) -> list[dict]:
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
+    session_id = str(uuid4())
     try:
         while True:
             data = await websocket.receive_text()
-            pregunta, area = _parsear_mensaje(data)
+            try:
+                pregunta, area, identificador = _parsear_mensaje(data)
+            except ValueError as exc:
+                await websocket.send_json({"type": "error", "message": str(exc)})
+                continue
 
             if not pregunta:
                 await websocket.send_json(
@@ -69,21 +81,36 @@ async def websocket_endpoint(websocket: WebSocket):
                     }
                 )
                 continue
+            if identificador is not None:
+                session_id = identificador
 
             await websocket.send_json(
                 {
                     "type": "status",
-                    "message": "Buscando en los documentos...",
+                    "message": "Analizando consulta...",
                 }
             )
 
             try:
-                respuesta = await asyncio.to_thread(consultar, pregunta, area)
+                async for evento in consultar_stream(pregunta, area, session_id):
+                    if isinstance(evento, RespuestaRAG):
+                        await websocket.send_json(
+                            {
+                                "type": "answer",
+                                "content": evento.respuesta,
+                                "sources": _serializar_fuentes(evento),
+                            }
+                        )
+                        print("[RESPUESTA] Enviada por WebSocket", flush=True)
+                    else:
+                        await websocket.send_json(evento)
             except (EmbeddingsError, RetrievalError, GenerationError) as exc:
                 await websocket.send_json(
                     {"type": "error", "message": str(exc)}
                 )
                 continue
+            except WebSocketDisconnect:
+                raise
             except Exception:  # noqa: BLE001 - no tumbar el WebSocket
                 logger.exception("Error inesperado procesando una consulta RAG")
                 await websocket.send_json(
@@ -94,12 +121,5 @@ async def websocket_endpoint(websocket: WebSocket):
                 )
                 continue
 
-            await websocket.send_json(
-                {
-                    "type": "answer",
-                    "content": respuesta.respuesta,
-                    "sources": _serializar_fuentes(respuesta),
-                }
-            )
     except WebSocketDisconnect:
         logger.info("Cliente desconectado del chat")

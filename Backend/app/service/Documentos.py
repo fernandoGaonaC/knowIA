@@ -15,6 +15,7 @@ from app.rag.embeddings import (
     validar_dimension,
 )
 from app.rag.nombres import normalizar_area, nombre_archivo_seguro
+from app.rag.retrieval import _colecciones_compatibles
 from app.service.chunker import cortadorDocumento
 from app.service.vector_store import (
     agregar_vectores,
@@ -137,6 +138,7 @@ def almacenar_Docs(file: UploadFile, areas: str) -> dict:
     try:
         agregar_vectores(coleccion, vectores, payloads, ids=ids)
         eliminar_chunks_sobrantes(coleccion, documento_id, len(chunks))
+        _colecciones_compatibles.cache_clear()
     except Exception as exc:  # noqa: BLE001 - dependencia externa
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

@@ -1,6 +1,7 @@
 
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 from app.rag.embeddings import (
     embeber_consulta,
@@ -58,6 +59,7 @@ def _dimension_coleccion(nombre: str) -> int | None:
     return None
 
 
+@lru_cache(maxsize=4)
 def _colecciones_compatibles(dimension: int) -> list[str]:
     """Colecciones del modelo/dimensión actuales, opcionalmente por área."""
     sufijo = sufijo_coleccion(dimension)

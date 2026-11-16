@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { conectarChat } from "@/src/composition";
 import type { ChatConnection, ChatStatus, Message } from "@/src/domain/chat";
+import { ChatMessageContent } from "./chat-message-content";
 
 const suggestions = [
   { title: "Resume un documento", prompt: "Resume los puntos principales de los documentos que cargué." },
@@ -216,7 +217,11 @@ export function ChatView() {
                     <p className={`mb-1 text-xs font-medium ${message.role === "user" ? "text-white/75" : "text-foreground/50"}`}>
                       {message.role === "user" ? "Tú" : "knowIA · Documentos"}
                     </p>
-                    <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{message.content}</p>
+                    {message.role === "assistant" ? (
+                      <ChatMessageContent content={message.content} />
+                    ) : (
+                      <p className="whitespace-pre-wrap break-words text-sm leading-7 [overflow-wrap:anywhere]">{message.content}</p>
+                    )}
                     {message.role === "assistant" && message.sources && message.sources.length > 0 && (
                       <div className="mt-3 border-t border-foreground/10 pt-2">
                         <p className="text-xs font-medium text-foreground/50">Fuentes</p>
