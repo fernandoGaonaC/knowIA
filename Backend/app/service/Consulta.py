@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from time import perf_counter
@@ -9,15 +10,31 @@ from langchain_core.messages import HumanMessage
 
 from app.agents.orquestador.graph import construir_grafo
 from app.agents.orquestador.state import OrquestadorEstado
-from app.core.config_local import obtener_llm
-from app.rag.generation import FALLBACK, RespuestaRAG, construir_respuesta
+from app.core.config_local import obtener_llm, obtener_llm_disenador
+from app.rag.generation import (
+    FALLBACK,
+    GenerationError,
+    RespuestaRAG,
+    construir_respuesta,
+    es_fallback,
+    quitar_referencias,
+)
 from app.service.metricas_consulta import RegistroConsulta, activar_registro
 
 _bloqueos = WeakKeyDictionary()
+
+
+def _timeout_nodo() -> float:
+    try:
+        return max(float(os.getenv("RAG_NODE_TIMEOUT", "120")), 1.0)
+    except ValueError:
+        return 120.0
+
+
 ESTADOS_NODOS = {
     "clasificador": "Clasificación completada.",
+    "condensar": "Consulta de búsqueda preparada.",
     "consultor": "Búsqueda documental completada.",
-    "arquitecto": "Estructura de la respuesta preparada.",
     "escritor": "Respuesta textual preparada.",
     "disenador": "Diagrama preparado.",
 }
@@ -25,7 +42,10 @@ ESTADOS_NODOS = {
 
 @lru_cache(maxsize=1)
 def obtener_grafo():
-    return construir_grafo(obtener_llm())
+    return construir_grafo(
+        obtener_llm(),
+        llm_disenador=obtener_llm_disenador(),
+    )
 
 
 def _estado_inicial(pregunta: str, area: str | None) -> OrquestadorEstado:
@@ -37,6 +57,8 @@ def _estado_inicial(pregunta: str, area: str | None) -> OrquestadorEstado:
 
 def _construir_salida(resultado: OrquestadorEstado) -> RespuestaRAG:
     texto = resultado.get("resultado_escritor") or FALLBACK
+    if es_fallback(texto):
+        texto = FALLBACK
     diagrama = resultado.get("resultado_diseñador", "")
     contenido = (
         "\n\n".join(parte for parte in (texto, diagrama) if parte)
@@ -47,6 +69,7 @@ def _construir_salida(resultado: OrquestadorEstado) -> RespuestaRAG:
         respuesta = RespuestaRAG(respuesta=contenido, fuentes=[])
     else:
         respuesta = construir_respuesta(contenido, chunks)
+    respuesta.respuesta = quitar_referencias(respuesta.respuesta)
     print("[RESPUESTA] Consulta finalizada: retornando respuesta", flush=True)
     return respuesta
 
@@ -100,9 +123,16 @@ async def consultar_stream(
                     # No se mantiene el ContextVar activo mientras se entrega un evento.
                     with activar_registro(registro):
                         try:
-                            actualizacion = await anext(stream)
+                            actualizacion = await asyncio.wait_for(
+                                anext(stream), timeout=_timeout_nodo()
+                            )
                         except StopAsyncIteration:
                             break
+                        except asyncio.TimeoutError as exc:
+                            raise GenerationError(
+                                "La generación tardó demasiado. Intenta de nuevo "
+                                "o simplifica la consulta."
+                            ) from exc
                     for nodo, cambios in actualizacion.items():
                         if nodo not in ESTADOS_NODOS or not isinstance(cambios, dict):
                             continue

@@ -1,6 +1,7 @@
 import unittest
 import asyncio
-from threading import Barrier, Event
+import os
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
@@ -9,25 +10,34 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
 from ollama import ChatResponse, Message as OllamaMessage
 
-from app.agents.orquestador.graph import construir_grafo
+from app.agents.orquestador.graph import (
+    _limpiar_mermaid, _mermaid_valido, construir_grafo,
+)
 from app.core.config_local import obtener_llm
 from app.main import app
 from app.rag.embeddings import EmbeddingsError
-from app.rag.generation import FALLBACK
+from app.rag.generation import (
+    FALLBACK, GenerationError, anotar_citas, construir_respuesta,
+    extraer_etapas, quitar_referencias,
+)
 from app.rag.retrieval import (
-    ChunkRecuperado, RetrievalError, _colecciones_compatibles, recuperar_chunks,
+    ChunkRecuperado, RetrievalError, _colecciones_compatibles,
+    _seleccionar_diversos, recuperar_chunks,
 )
 from app.service.Consulta import consultar, consultar_stream
 
 
-def chunk(fuente="manual.md"):
+def chunk(
+    fuente="manual.md", documento_id="doc", chunk_index=0, score=0.9,
+    texto="El procedimiento requiere aprobación.",
+):
     return ChunkRecuperado(
-        texto="El procedimiento requiere aprobación.",
+        texto=texto,
         fuente=fuente,
         area_id="ventas",
-        documento_id="doc",
-        chunk_index=0,
-        score=0.9,
+        documento_id=documento_id,
+        chunk_index=chunk_index,
+        score=score,
         coleccion="ventas__modelo_3",
     )
 
@@ -53,19 +63,20 @@ class ConfigOllamaTests(unittest.TestCase):
 class ChatOrquestadorTests(unittest.TestCase):
     def setUp(self):
         self.llm = Mock()
+        self.llm.invoke.return_value = AIMessage(content="consulta autónoma")
         self.clasificador = Mock()
         self.llm.with_structured_output.return_value = self.clasificador
         self.escritor = agente("Respuesta final [1].")
-        self.arquitecto = agente("Diseño técnico [1].")
         self.disenador = Mock(
             invoke=Mock(return_value={
-                "structured_response": SimpleNamespace(codigo_mermaid="flowchart TD\nA-->B")
+                "structured_response": SimpleNamespace(
+                    codigo_mermaid='flowchart TD\n    A["Inicio"] --> B["Fin"]'
+                )
             })
         )
         patches = [
             patch("app.service.metricas_consulta._guardar_registro"),
             patch("app.agents.orquestador.graph.agente_escritor", return_value=self.escritor),
-            patch("app.agents.orquestador.graph.agente_arquitecto", return_value=self.arquitecto),
             patch("app.agents.orquestador.graph.agente_disenador", return_value=self.disenador),
         ]
         for item in patches:
@@ -73,9 +84,12 @@ class ChatOrquestadorTests(unittest.TestCase):
             self.addCleanup(item.stop)
         self.grafo = construir_grafo(self.llm)
 
-    def clasificar(self, tipo="simple", necesita_rag=True, es_proceso=False):
+    def clasificar(self, tipo="simple", necesita_rag=True, es_proceso=False, pide_diagrama=None):
         self.clasificador.invoke.return_value = SimpleNamespace(
-            tipo_respuesta=tipo, necesita_rag=necesita_rag, es_proceso=es_proceso,
+            tipo_respuesta=tipo,
+            pide_diagrama=tipo == "diagrama" if pide_diagrama is None else pide_diagrama,
+            necesita_rag=necesita_rag,
+            es_proceso=es_proceso,
         )
 
     def recibir_respuesta(self, socket):
@@ -91,24 +105,29 @@ class ChatOrquestadorTests(unittest.TestCase):
             with self.subTest(ruta=ruta):
                 self.clasificar(ruta)
                 self.escritor.invoke.reset_mock()
-                self.arquitecto.invoke.reset_mock()
                 self.disenador.invoke.reset_mock()
                 with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]) as buscar:
                     with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
                         respuesta = consultar("¿Cuál es el proceso?", "ventas")
                 buscar.assert_called_once_with("¿Cuál es el proceso?", area="ventas")
                 self.assertEqual(respuesta.fuentes[0].fuente, "manual.md")
-                self.assertEqual(self.arquitecto.invoke.called, ruta != "simple")
                 self.escritor.invoke.assert_called_once()
                 self.assertEqual(self.disenador.invoke.called, ruta == "diagrama")
-                if ruta in ("tecnica", "compleja"):
-                    entrada = self.escritor.invoke.call_args.args[0]["messages"][0]["content"]
-                    self.assertIn("Diseño técnico [1].", entrada)
                 if ruta == "diagrama":
                     self.assertIn("Respuesta final [1].", respuesta.respuesta)
                     self.assertIn("```mermaid", respuesta.respuesta)
                 else:
                     self.assertEqual(respuesta.respuesta, "Respuesta final [1].")
+
+    def test_escritor_recibe_chunks_reales_y_no_parafrasis_de_otro_agente(self):
+        self.clasificar()
+        with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                consultar("¿Cuál es el proceso?", "ventas")
+        entrada = self.escritor.invoke.call_args.args[0]["messages"][0]["content"]
+        self.assertIn("[1] Fuente: manual.md", entrada)
+        self.assertIn(chunk().texto, entrada)
+        self.assertNotIn("Diseño técnico", entrada)
 
     def test_sin_documentos_o_sin_respuesta_no_se_inventan_datos(self):
         self.clasificar()
@@ -135,8 +154,10 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertIn("CONTEXTO:", consultor["resultado_consultor"])
         self.assertIn(chunk().texto, consultor["resultado_consultor"])
         self.assertNotIn("messages", consultor)
-        self.assertEqual([next(iter(update)) for update in updates],
-                         ["clasificador", "consultor", "escritor"])
+        self.assertEqual(
+            [next(iter(update)) for update in updates],
+            ["clasificador", "condensar", "consultor", "escritor"],
+        )
 
     def test_historial_evitar_rag_y_no_reutilizar_diagrama(self):
         self.clasificar("diagrama")
@@ -155,12 +176,10 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertEqual(segunda.fuentes[0].fuente, "manual.md")
         estado = self.grafo.get_state({"configurable": {"thread_id": session}}).values
         self.assertEqual(estado["resultado_diseñador"], "")
-        self.assertEqual(estado["resultado_arquitecto"], "")
         self.assertFalse(estado["necesita_rag"])
         self.assertTrue(any(m.type == "ai" for m in estado["messages"]))
         self.assertTrue(all("```mermaid" not in m.content for m in estado["messages"]))
-        self.assertIn("Respuesta final [1].",
-                      self.clasificador.invoke.call_args.args[0])
+        self.assertIn("Respuesta final [1].", self.clasificador.invoke.call_args.args[0])
 
     def test_sesiones_aisladas_y_cambio_de_area_requieren_rag(self):
         self.clasificar(necesita_rag=False)
@@ -173,27 +192,79 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertEqual(buscar.call_count, 3)
         self.assertEqual(buscar.call_args.kwargs["area"], "finanzas")
 
-    def test_escritor_y_disenador_en_paralelo(self):
-        for tipo, proceso in (("diagrama", False), ("simple", True)):
-            with self.subTest(tipo=tipo, proceso=proceso):
-                self.clasificar(tipo, es_proceso=proceso)
-                barrera = Barrier(2)
+    def test_disenador_se_ejecuta_despues_del_escritor_y_usa_su_texto(self):
+        self.clasificar("diagrama")
+        orden = []
 
-                def escribir(_):
-                    barrera.wait(timeout=5)
-                    return {"messages": [AIMessage(content="Texto [1].")]}
+        def escribir(_):
+            orden.append("escritor")
+            return {"messages": [AIMessage(content="Texto [1].")]}
 
-                def dibujar(_):
-                    barrera.wait(timeout=5)
-                    return {"structured_response": SimpleNamespace(codigo_mermaid="flowchart TD\nA-->B")}
+        def dibujar(_):
+            orden.append("disenador")
+            return {"structured_response": SimpleNamespace(
+                codigo_mermaid='flowchart TD\n    A["Inicio"] --> B["Fin"]'
+            )}
 
-                self.escritor.invoke.side_effect = escribir
-                self.disenador.invoke.side_effect = dibujar
-                with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]):
-                    with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
-                        respuesta = consultar("Proceso")
-                self.assertIn("Texto [1].", respuesta.respuesta)
-                self.assertIn("```mermaid", respuesta.respuesta)
+        self.escritor.invoke.side_effect = escribir
+        self.disenador.invoke.side_effect = dibujar
+        with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("Dibuja el proceso")
+        self.assertEqual(orden, ["escritor", "disenador"])
+        self.assertIn("Texto [1].", respuesta.respuesta)
+        self.assertIn("```mermaid", respuesta.respuesta)
+        entrada_disenador = self.disenador.invoke.call_args.args[0]["messages"][0]["content"]
+        self.assertIn("Contenido:\nTexto.", entrada_disenador)
+        self.assertNotIn("[1]", entrada_disenador)
+
+    def test_pregunta_de_proceso_filtra_chunks_de_otras_areas(self):
+        self.clasificar(es_proceso=True)
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(content="Texto [1].")]
+        }
+        del_proceso = ChunkRecuperado(
+            texto="El proceso de actas de entrega define las etapas.",
+            fuente="proceso.md",
+            area_id="proceso",
+            documento_id="proceso",
+            chunk_index=0,
+            score=0.8,
+            coleccion="proceso__modelo",
+        )
+        otra_area = chunk("instagram.md", "instagram", texto="Instagram reels y fotos.")
+        with patch(
+            "app.agents.orquestador.graph.recuperar_chunks",
+            return_value=[del_proceso, otra_area],
+        ):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                consultar("Explícame el proceso de actas de entrega")
+        entrada = self.escritor.invoke.call_args.args[0]["messages"][0]["content"]
+        self.assertIn("proceso.md", entrada)
+        self.assertNotIn("Instagram", entrada)
+
+    def test_diagrama_de_proceso_se_construye_desde_etapas(self):
+        self.clasificar("diagrama", es_proceso=True)
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(content="Texto [1].")]
+        }
+        tabla = (
+            "| N.º | Etapa | Duración | Entregable |\n"
+            "| --- | --- | --- | --- |\n"
+            "| 1 | Planificación | 5 días | Plan de versión |\n"
+            "| 2 | Desarrollo | 15 días | Código congelado |\n"
+            "| 3 | Pruebas (QA) | 7 días | Informe |\n"
+        )
+        with patch(
+            "app.agents.orquestador.graph.recuperar_chunks",
+            return_value=[chunk(texto=tabla)],
+        ):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("Dibuja el proceso")
+        self.assertFalse(self.disenador.invoke.called)
+        self.assertIn('E1["Planificación"]', respuesta.respuesta)
+        self.assertIn('E3["Pruebas (QA)"]', respuesta.respuesta)
+        self.assertIn("E1 --> E2", respuesta.respuesta)
 
     def test_historial_reciente_acotado_y_mermaid_excluido(self):
         self.clasificar()
@@ -208,18 +279,153 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertLessEqual(len(estado["messages"]), 9)
         self.assertEqual(estado["messages"][-1].content, "Texto [1].")
 
-    def test_diagrama_desde_historial_salta_rag_y_arquitecto(self):
+    def test_diagrama_desde_historial_salta_rag(self):
         self.clasificar()
         with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]) as buscar:
             with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
                 consultar("Proceso", session_id="diagrama-historial")
                 self.clasificar("diagrama", necesita_rag=False)
-                self.arquitecto.invoke.reset_mock()
                 resultado = consultar("Dibuja lo anterior", session_id="diagrama-historial")
         buscar.assert_called_once()
-        self.arquitecto.invoke.assert_not_called()
         self.assertIn("Respuesta final [1].", resultado.respuesta)
         self.assertIn("```mermaid", resultado.respuesta)
+
+    def test_citas_verificadas(self):
+        self.assertEqual(construir_respuesta("Respuesta sin citas.", [chunk()]).fuentes, [])
+        respuesta = construir_respuesta("Dato inventado [9].", [chunk()])
+        self.assertEqual(respuesta.respuesta, FALLBACK)
+        self.assertEqual(respuesta.fuentes, [])
+        citada = construir_respuesta("Dato [1].", [chunk(), chunk("otra.md", "otro")])
+        self.assertEqual([fuente.fuente for fuente in citada.fuentes], ["manual.md"])
+
+    def test_recuperacion_limita_chunks_por_documento(self):
+        resultados = [
+            chunk("a.md", "a", 0, 0.9),
+            chunk("a.md", "a", 1, 0.8),
+            chunk("a.md", "a", 2, 0.7),
+            chunk("b.md", "b", 0, 0.6),
+            chunk("b.md", "b", 1, 0.5),
+            chunk("b.md", "b", 2, 0.4),
+            chunk("c.md", "c", 0, 0.3),
+        ]
+        seleccion = _seleccionar_diversos(resultados, top_k=5, max_por_documento=2)
+        self.assertEqual(len(seleccion), 5)
+        self.assertEqual(len([c for c in seleccion if c.documento_id == "a"]), 2)
+        self.assertEqual(len([c for c in seleccion if c.documento_id == "b"]), 2)
+
+    def test_mermaid_invalido_o_con_nombres_internos_se_descarta(self):
+        self.assertFalse(_mermaid_valido('flowchart TD\n    A["Inicio"] -->'))
+        self.assertFalse(_mermaid_valido('flowchart TD\n    A["Orquestador"] --> B["Fin"]'))
+        self.assertFalse(_mermaid_valido("texto plano"))
+        self.assertFalse(_mermaid_valido("flowchart TD\n    [1] Acta.pdf"))
+        self.assertFalse(_mermaid_valido("flowchart TD\n    A[Pruebas (QA)] --> B[Fin]"))
+        self.assertTrue(_mermaid_valido('flowchart TD\n    A["Inicio"] --> B["Fin"]'))
+
+    def test_mermaid_limpia_referencias_y_cita_etiquetas(self):
+        codigo = """```mermaid
+flowchart TD
+    A[Inicio] --> B[Pruebas (QA)]
+**Referencias**
+* [1] Acta.pdf
+```"""
+        limpio = _limpiar_mermaid(codigo)
+        self.assertNotIn("[1]", limpio)
+        self.assertNotIn("```", limpio)
+        self.assertIn('B["Pruebas (QA)"]', limpio)
+        self.assertTrue(_mermaid_valido(limpio))
+
+    def test_respuesta_sin_bloque_de_referencias_redundante(self):
+        texto = (
+            "Contenido [1].\n\n**Referencias**\n---------------\n\n"
+            "*   [1] manual.md\n\n```mermaid\nflowchart TD\n```"
+        )
+        limpio = quitar_referencias(texto)
+        self.assertNotIn("Referencias", limpio)
+        self.assertIn("```mermaid", limpio)
+
+    def test_anotar_citas_por_coincidencia_con_chunks(self):
+        texto = (
+            "El procedimiento requiere aprobación.\n\n"
+            "**Título**\n\n"
+            "Sin coincidencia alguna."
+        )
+        anotado = anotar_citas(texto, [chunk()])
+        self.assertIn("aprobación. [1]", anotado)
+        self.assertIn("Sin coincidencia alguna.", anotado)
+        self.assertNotIn("Sin coincidencia alguna. [", anotado)
+
+    def test_anotar_citas_descarta_cita_sin_respaldo(self):
+        chunks = [
+            chunk(
+                "proceso.md",
+                "proceso",
+                texto=(
+                    "La planificación define el alcance y dura 5 días. "
+                    "El plan de versión se elabora en planificación."
+                ),
+            ),
+            chunk(
+                "instagram.md",
+                "instagram",
+                texto="Instagram es una red social para compartir fotos y reels.",
+            ),
+        ]
+        texto = (
+            "La planificación dura 5 días [1].\n"
+            "La planificación y el plan de versión aparecen en el Acta de "
+            "Entrega [2]."
+        )
+        anotado = anotar_citas(texto, chunks)
+        self.assertIn("[1]", anotado.splitlines()[0])
+        self.assertNotIn("[2]", anotado)
+
+    def test_no_expone_etiquetas_internas_del_prompt(self):
+        self.clasificar()
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(
+                content="Texto [1].\n**Nota:** La lista ETAPAS DETECTADAS se usó."
+            )]
+        }
+        with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("Pregunta")
+        self.assertIn("Texto [1].", respuesta.respuesta)
+        self.assertNotIn("ETAPAS DETECTADAS", respuesta.respuesta)
+
+    def test_no_repite_lista_auxiliar_de_etapas(self):
+        self.clasificar(es_proceso=True)
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(content=(
+                "1. **Planificación** [1]: Definir alcance.\n"
+                "2. **Desarrollo** [2]: Construir.\n\n"
+                "1. Planificación — 5 días — Plan de versión [1]\n"
+                "2. Desarrollo — 15 días — Código congelado [2]\n\n"
+                "Ambas listas coinciden en las etapas del proceso. [1]"
+            ))]
+        }
+        with patch(
+            "app.agents.orquestador.graph.recuperar_chunks",
+            return_value=[chunk(), chunk("otra.md", "otro")],
+        ):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("Pregunta")
+        self.assertIn("**Planificación**", respuesta.respuesta)
+        self.assertNotIn("— 5 días —", respuesta.respuesta)
+        self.assertNotIn("Ambas listas", respuesta.respuesta)
+
+    def test_extraer_etapas_de_tabla_ruidosa(self):
+        texto = """
+| 1 Planificación |     |     | Producto | 5 días Plan de versión |
+| 2 Desarrollo |     |     | Ingeniería | 15 días Código congelado |
+| 3 Pruebas (QA) |     |     | Calidad | 7 días Informe de pruebas |
+| Despliegue | Publicar en oleadas |     |     |     |
+| 5 |     |     | Operaciones | 10 días Registro de despliegue |
+| 6 Monitoreo |     |     | Analítica | 7 días Informe posterior |
+"""
+        etapas = extraer_etapas([chunk(texto=texto)])
+        self.assertIn("1. Planificación — 5 días — Plan de versión", etapas)
+        self.assertIn("5. Despliegue — 10 días — Registro de despliegue", etapas)
+        self.assertIn("6. Monitoreo — 7 días — Informe posterior", etapas)
 
     def test_websocket_con_grafo_real_y_recuperacion_simulada(self):
         self.clasificar()
@@ -257,7 +463,7 @@ class ChatOrquestadorTests(unittest.TestCase):
                         respuesta, _ = self.recibir_respuesta(socket)
                         self.assertEqual(respuesta["content"], FALLBACK)
 
-    def test_websocket_reanuda_sesion_y_valida_identificador(self):
+    def test_websocket_no_reanuda_sesion_ajena_y_valida_identificador(self):
         self.clasificar()
         with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]) as buscar:
             with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
@@ -271,7 +477,7 @@ class ChatOrquestadorTests(unittest.TestCase):
                         self.assertEqual(self.recibir_respuesta(socket)[0]["type"], "answer")
                         socket.send_json({"question": "Pregunta", "session_id": []})
                         self.assertEqual(socket.receive_json()["type"], "error")
-        buscar.assert_called_once()
+        self.assertEqual(buscar.call_count, 2)
 
     def test_stream_no_bloquea_event_loop(self):
         self.clasificar()
@@ -332,6 +538,26 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertEqual(len(respuestas), 2)
         estado = self.grafo.get_state({"configurable": {"thread_id": "concurrente"}}).values
         self.assertEqual(len(estado["messages"]), 4)
+
+    def test_timeout_de_nodo_devuelve_error_controlado(self):
+        class GrafoLento:
+            async def astream(self, *args, **kwargs):
+                await asyncio.sleep(2)
+                yield {}
+
+        async def ejecutar():
+            with patch.dict(os.environ, {"RAG_NODE_TIMEOUT": "1"}):
+                with patch(
+                    "app.service.Consulta.obtener_grafo",
+                    return_value=GrafoLento(),
+                ):
+                    with self.assertRaises(GenerationError):
+                        async for _ in consultar_stream(
+                            "Pregunta", session_id="timeout"
+                        ):
+                            pass
+
+        asyncio.run(ejecutar())
 
     def test_cache_colecciones_evitar_consultas_repetidas(self):
         _colecciones_compatibles.cache_clear()

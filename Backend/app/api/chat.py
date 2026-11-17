@@ -60,7 +60,7 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             data = await websocket.receive_text()
             try:
-                pregunta, area, identificador = _parsear_mensaje(data)
+                pregunta, area, _identificador = _parsear_mensaje(data)
             except ValueError as exc:
                 await websocket.send_json({"type": "error", "message": str(exc)})
                 continue
@@ -81,8 +81,10 @@ async def websocket_endpoint(websocket: WebSocket):
                     }
                 )
                 continue
-            if identificador is not None:
-                session_id = identificador
+            # La sesión la asigna el servidor en cada conexión. Aceptar un
+            # session_id del cliente permitiría leer conversaciones ajenas
+            # (IDOR) sin autenticación; el identificador solo se valida por
+            # formato para no romper clientes antiguos.
 
             await websocket.send_json(
                 {

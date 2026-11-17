@@ -42,8 +42,8 @@ services:
         condition: service_healthy
     environment:
       OLLAMA_HOST: http://modelo:11434
-    # qwen2.5:3b es ~3.5x más rápido que llama3.1:8b en 6 CPUs y excelente con Mermaid
-    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull qwen2.5:3b"]
+    # El modelo debe coincidir con OLLAMA_CHAT_MODEL (por defecto llama3.1).
+    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull ${OLLAMA_CHAT_MODEL:-llama3.1}"]
     restart: "no"
 
 volumes:

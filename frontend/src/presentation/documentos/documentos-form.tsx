@@ -4,6 +4,9 @@ import { useRef, useState, type FormEvent } from "react";
 import { subirDocumento } from "@/src/composition";
 import { WorkspaceNav } from "../workspace-nav";
 
+const inputClass =
+  "rounded-lg border border-line-strong bg-surface px-3 py-2 text-ink outline-none transition-colors placeholder:text-ink-subtle/70 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/15";
+
 export function DocumentosForm() {
   const [selected, setSelected] = useState<File | null>(null);
   const [areas, setAreas] = useState("");
@@ -36,31 +39,59 @@ export function DocumentosForm() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
       <WorkspaceNav />
-      <h1 className="text-2xl font-semibold">Documentos</h1>
-      <p className="mb-6 mt-2 text-sm text-foreground/60">
+      <h1 className="text-2xl font-semibold tracking-tight text-brand-950">Documentos</h1>
+      <p className="mb-6 mt-2 text-sm text-ink-muted">
         Sube archivos PDF, DOCX, TXT o MD para tu base de conocimiento.
       </p>
-      <form onSubmit={submit} className="rounded-2xl border border-foreground/10 p-6">
-        <fieldset disabled={uploading} className="flex flex-col gap-4 disabled:opacity-60">
-          <label className="flex flex-col gap-2 text-sm">
+      <form onSubmit={submit} className="rounded-card border border-line bg-surface p-6 shadow-card">
+        <fieldset disabled={uploading} className="flex flex-col gap-5 disabled:opacity-60">
+          <label className="flex flex-col gap-2 text-sm font-medium text-ink">
             Archivo
-            <input ref={inputRef} required type="file" accept=".pdf,.docx,.txt,.md" onChange={(event) => setSelected(event.target.files?.[0] ?? null)} className="w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-foreground/10 file:px-3 file:py-2" />
+            <input
+              ref={inputRef}
+              required
+              type="file"
+              accept=".pdf,.docx,.txt,.md"
+              onChange={(event) => setSelected(event.target.files?.[0] ?? null)}
+              className="w-full rounded-lg border border-line bg-surface-muted px-3 py-2 text-sm text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-700 hover:file:bg-brand-100"
+            />
           </label>
-          <label className="flex flex-col gap-2 text-sm">
+          <label className="flex flex-col gap-2 text-sm font-medium text-ink">
             Área del documento
-            <input required value={areas} onChange={(event) => setAreas(event.target.value)} placeholder="Ej: Finanzas" className="rounded-lg border border-foreground/20 bg-transparent px-3 py-2 outline-none focus:border-teal-600" />
+            <input
+              required
+              value={areas}
+              onChange={(event) => setAreas(event.target.value)}
+              placeholder="Ej: Finanzas"
+              className={inputClass}
+            />
           </label>
-          <button type="submit" className="self-end rounded-lg bg-teal-700 px-6 py-2 font-medium text-white hover:bg-teal-800">
+          <button
+            type="submit"
+            className="self-end rounded-lg bg-brand-700 px-6 py-2.5 font-medium text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed"
+          >
             {uploading ? "Subiendo..." : "Subir documento"}
           </button>
         </fieldset>
-        {error && <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">{error}</p>}
-        {success && <p role="status" className="mt-4 text-sm text-teal-700 dark:text-teal-300">{success}</p>}
+        {error && (
+          <p role="alert" className="mt-4 rounded-lg bg-danger-surface px-3 py-2 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        {success && (
+          <p
+            role="status"
+            className="mt-4 rounded-lg bg-success-surface px-3 py-2 text-sm text-success"
+          >
+            {success}
+          </p>
+        )}
       </form>
-      <p className="mt-4 text-xs leading-5 text-foreground/55">
-        El backend actual solo permite subir documentos; todavía no ofrece listado, descarga ni eliminación.
+      <p className="mt-4 text-xs leading-5 text-ink-subtle">
+        El backend actual solo permite subir documentos; todavía no ofrece listado, descarga ni
+        eliminación.
       </p>
     </main>
   );

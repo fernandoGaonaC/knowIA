@@ -17,7 +17,10 @@ from qdrant_client.models import (
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
-client = QdrantClient(QDRANT_URL)
+client = QdrantClient(
+    QDRANT_URL,
+    timeout=float(os.getenv("QDRANT_TIMEOUT", "10")),
+)
 
 
 def crear_coleccion(nombre: str, dimension: int) -> None:
@@ -71,6 +74,30 @@ def agregar_vectores(
 def agregar_vector(nombre_coleccion: str, vector: list[float], payload: dict) -> None:
     """Compatibilidad para insertar un único vector."""
     agregar_vectores(nombre_coleccion, [vector], [payload])
+
+
+def listar_chunks_documento(
+    nombre_coleccion: str,
+    documento_id: str,
+    limite: int = 32,
+):
+    """Devuelve los chunks de un documento ordenados por su índice."""
+    puntos, _ = client.scroll(
+        collection_name=nombre_coleccion,
+        scroll_filter=Filter(
+            must=[
+                FieldCondition(
+                    key="documento_id",
+                    match=MatchValue(value=documento_id),
+                ),
+            ]
+        ),
+        limit=max(limite, 64),
+        with_payload=True,
+        with_vectors=False,
+    )
+    puntos.sort(key=lambda punto: int((punto.payload or {}).get("chunk_index", 0)))
+    return puntos[:limite]
 
 
 def buscar_vectores(

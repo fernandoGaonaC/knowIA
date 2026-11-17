@@ -1,5 +1,6 @@
 
 import os
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -9,7 +10,7 @@ from app.rag.embeddings import (
     sufijo_coleccion,
 )
 from app.rag.nombres import normalizar_area
-from app.service.vector_store import buscar_vectores, client
+from app.service.vector_store import buscar_vectores, client, listar_chunks_documento
 
 
 class RetrievalError(RuntimeError):
@@ -59,6 +60,125 @@ def _dimension_coleccion(nombre: str) -> int | None:
     return None
 
 
+PALABRAS_PROCESO = ("proceso", "procedimiento", "flujo", "etapa", "paso")
+
+PALABRAS_GENERICAS = {
+    "proceso", "procedimiento", "flujo", "etapa", "etapas", "paso", "pasos",
+    "diagrama", "diagramas", "esquema", "mapa", "explicame", "explica",
+    "explicar", "haz", "hacer", "dame", "muestra", "resumen", "resume",
+    "resumir", "sobre", "para", "como", "cual", "cuales", "del", "las",
+    "los", "una", "unos", "unas", "que", "con", "por", "sus", "este",
+    "esta", "estos", "estas", "acta", "actas",
+}
+
+
+def _normalizar(texto: str) -> str:
+    descompuesto = unicodedata.normalize("NFKD", texto.lower())
+    return "".join(
+        caracter for caracter in descompuesto
+        if not unicodedata.combining(caracter)
+    )
+
+
+def _terminos_relevantes(pregunta: str) -> set[str]:
+    normalizada = _normalizar(pregunta)
+    terminos = set()
+    for palabra in normalizada.replace("-", " ").split():
+        limpia = "".join(c for c in palabra if c.isalnum())
+        if len(limpia) >= 4 and limpia not in PALABRAS_GENERICAS:
+            terminos.add(limpia)
+    return terminos
+
+
+def _coincide(termino: str, texto: str) -> bool:
+    if termino in texto:
+        return True
+    if termino.endswith("s") and termino[:-1] in texto:
+        return True
+    return False
+
+
+def _es_consulta_de_proceso(pregunta: str) -> bool:
+    texto = _normalizar(pregunta)
+    return any(palabra in texto for palabra in PALABRAS_PROCESO)
+
+
+def _chunk_desde_punto(punto, coleccion: str, score: float) -> ChunkRecuperado:
+    payload = punto.payload or {}
+    return ChunkRecuperado(
+        texto=str(payload.get("texto", "")),
+        fuente=str(payload.get("fuente", "desconocido")),
+        area_id=str(payload.get("area_id", "")),
+        documento_id=str(payload.get("documento_id", "")),
+        chunk_index=int(payload.get("chunk_index", 0)),
+        score=score,
+        coleccion=coleccion,
+    )
+
+
+def _expandir_documento_proceso(
+    pregunta: str,
+    resultados: list[ChunkRecuperado],
+    seleccionados: list[ChunkRecuperado],
+    top_k: int,
+) -> list[ChunkRecuperado]:
+    """Incluye el documento de proceso completo cuando la consulta lo pide.
+
+    Un acta de proceso suele repartir sus etapas en varios chunks. Si la
+    consulta pide explícitamente un proceso y el documento de proceso es
+    competitivo frente al resto, se recuperan sus primeros chunks en orden
+    para que el redactor no improvise las etapas que faltan.
+    """
+    if not resultados or not _es_consulta_de_proceso(pregunta):
+        return seleccionados
+    candidatos = [
+        resultado for resultado in resultados
+        if resultado.area_id == "proceso"
+        or resultado.coleccion.startswith("proceso")
+    ]
+    if not candidatos:
+        return seleccionados
+    mejor = max(candidatos, key=lambda resultado: resultado.score)
+    margen = _float_env("RAG_MARGEN_PROCESO", 0.05)
+    if mejor.score < resultados[0].score - margen:
+        return seleccionados
+
+    terminos = _terminos_relevantes(pregunta)
+    if not terminos:
+        return seleccionados
+    try:
+        puntos = listar_chunks_documento(
+            mejor.coleccion, mejor.documento_id, limite=64
+        )
+    except Exception:  # noqa: BLE001 - la expansión es opcional
+        return seleccionados
+    texto_documento = _normalizar(
+        mejor.fuente + " " + " ".join(
+            str((punto.payload or {}).get("texto", "")) for punto in puntos
+        )
+    )
+    if not any(_coincide(termino, texto_documento) for termino in terminos):
+        return seleccionados
+
+    limite = max(_entero_env("RAG_MAX_CHUNKS_PROCESO", 4), 1)
+    if top_k > 1:
+        limite = min(limite, top_k - 1)
+    puntos = puntos[:limite]
+    expandidos = [
+        _chunk_desde_punto(punto, mejor.coleccion, mejor.score)
+        for punto in puntos
+    ]
+    claves = {
+        (chunk.coleccion, chunk.documento_id, chunk.chunk_index)
+        for chunk in expandidos
+    }
+    resto = [
+        chunk for chunk in seleccionados
+        if (chunk.coleccion, chunk.documento_id, chunk.chunk_index) not in claves
+    ]
+    return (expandidos + resto)[:top_k]
+
+
 @lru_cache(maxsize=4)
 def _colecciones_compatibles(dimension: int) -> list[str]:
     """Colecciones del modelo/dimensión actuales, opcionalmente por área."""
@@ -75,6 +195,30 @@ def _colecciones_compatibles(dimension: int) -> list[str]:
     return compatibles
 
 
+def _seleccionar_diversos(
+    resultados: list[ChunkRecuperado],
+    top_k: int,
+    max_por_documento: int,
+) -> list[ChunkRecuperado]:
+    """Limita cuántos fragmentos aporta un mismo documento.
+
+    Sin este límite, un documento con muchos chunks (por ejemplo un proceso
+    largo) desplaza a las actas individuales y la respuesta solo cubre una
+    parte del proceso.
+    """
+    seleccion: list[ChunkRecuperado] = []
+    por_documento: dict[str, int] = {}
+    for resultado in resultados:
+        if len(seleccion) >= top_k:
+            break
+        documento = resultado.documento_id or f"{resultado.coleccion}:{resultado.fuente}"
+        if por_documento.get(documento, 0) >= max_por_documento:
+            continue
+        seleccion.append(resultado)
+        por_documento[documento] = por_documento.get(documento, 0) + 1
+    return seleccion
+
+
 def recuperar_chunks(
     pregunta: str,
     area: str | None = None,
@@ -85,6 +229,8 @@ def recuperar_chunks(
 
     Si se indica `area`, busca solo en la colección de esa área. Si no, busca
     en todas las colecciones compatibles con el modelo y dimensión actuales.
+    La selección final aplica una cuota por colección y un máximo de chunks
+    por documento para evitar que un solo documento acapare el contexto.
     """
     pregunta = pregunta.strip()
     if not pregunta:
@@ -96,6 +242,8 @@ def recuperar_chunks(
         score_threshold = _float_env("RAG_SCORE_THRESHOLD", 0.2)
     if top_k <= 0:
         return []
+    por_coleccion = max(_entero_env("RAG_POR_COLECCION", 4), 1)
+    max_por_documento = max(_entero_env("RAG_MAX_POR_DOC", 2), 1)
 
     vector = embeber_consulta(pregunta)
     dimension = len(vector)
@@ -122,7 +270,7 @@ def recuperar_chunks(
             puntos = buscar_vectores(
                 coleccion,
                 vector,
-                limite=top_k,
+                limite=top_k if area else por_coleccion,
                 score_threshold=score_threshold,
             )
         except Exception as exc:  # noqa: BLE001 - dependencia externa
@@ -130,18 +278,8 @@ def recuperar_chunks(
                 f"No se pudo buscar en la colección '{coleccion}': {exc}"
             ) from exc
         for punto in puntos:
-            payload = punto.payload or {}
-            resultados.append(
-                ChunkRecuperado(
-                    texto=str(payload.get("texto", "")),
-                    fuente=str(payload.get("fuente", "desconocido")),
-                    area_id=str(payload.get("area_id", "")),
-                    documento_id=str(payload.get("documento_id", "")),
-                    chunk_index=int(payload.get("chunk_index", 0)),
-                    score=float(punto.score),
-                    coleccion=coleccion,
-                )
-            )
+            resultados.append(_chunk_desde_punto(punto, coleccion, float(punto.score)))
 
     resultados.sort(key=lambda resultado: resultado.score, reverse=True)
-    return resultados[:top_k]
+    seleccionados = _seleccionar_diversos(resultados, top_k, max_por_documento)
+    return _expandir_documento_proceso(pregunta, resultados, seleccionados, top_k)

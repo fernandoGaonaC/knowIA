@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { splitMessageContent } from "./message-content.ts";
+import { normalizeMermaidCode, splitMessageContent } from "./message-content.ts";
 
 test("mantiene los mensajes sin diagramas", () => {
   const content = "Respuesta [1].\n\nFuentes: manual.md";
@@ -40,5 +40,32 @@ test("conserva un bloque incompleto como texto y detecta uno vacío", () => {
   assert.deepEqual(
     splitMessageContent("```mermaid\n```"),
     [{ type: "mermaid", content: "" }],
+  );
+});
+
+test("normaliza el diagrama de Actas de Entrega con flechas partidas y etiqueta sin cerrar", () => {
+  const raw = `flowchart TD
+  Inicio[Planificación]
+  --> Orquestador[Validación]
+  Orquestador -->|"Sí"
+  Entrega[Entrega de actualizaciones]
+  Entrega --> Monitoreo[Monitoreo posterior al lanzamiento]
+  Monitoreo --> Fin[Actas de Entrega firmadas]`;
+
+  assert.equal(
+    normalizeMermaidCode(raw),
+    `flowchart TD
+  Inicio["Planificación"] --> Orquestador["Validación"]
+  Orquestador -->|"Sí"| Entrega["Entrega de actualizaciones"]
+  Entrega --> Monitoreo["Monitoreo posterior al lanzamiento"]
+  Monitoreo --> Fin["Actas de Entrega firmadas"]`,
+  );
+});
+
+test("normaliza etiquetas con paréntesis, flechas simples y encabezados faltantes", () => {
+  const raw = `A[Validación (QA)] ->|Sí B{¿Aprobado (1)?}`;
+  assert.equal(
+    normalizeMermaidCode(raw),
+    `flowchart TD\nA["Validación (QA)"] -->|"Sí"| B{"¿Aprobado (1)?"}`,
   );
 });

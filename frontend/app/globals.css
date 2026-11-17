@@ -1,26 +1,130 @@
 @import "tailwindcss";
 
+/*
+  Paleta "knowIA Enterprise" — clara y corporativa.
+  Organizada por categorías:
+    1. Marca      → azul corporativo (azul oscuro)
+    2. Superficies → blancos y grises muy claros
+    3. Texto      → azul casi negro y grises azulados
+    4. Bordes     → líneas sutiles y líneas de énfasis
+    5. Estados    → éxito, aviso, error
+    6. Elevación  → radios y sombras
+*/
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* 1. Marca — azul corporativo */
+  --brand-50: #eef4fb;
+  --brand-100: #dbe7f6;
+  --brand-200: #bcd2ec;
+  --brand-300: #92b4de;
+  --brand-400: #6491cc;
+  --brand-500: #4273b4;
+  --brand-600: #2f5a97;
+  --brand-700: #26487b;
+  --brand-800: #1e3a63;
+  --brand-900: #16294a;
+  --brand-950: #0d1b33;
+
+  /* 2. Superficies */
+  --canvas: #f4f7fb;
+  --surface: #ffffff;
+  --surface-muted: #f7f9fc;
+  --surface-brand: #eef4fb;
+
+  /* 3. Texto */
+  --ink: #0f1e33;
+  --ink-muted: #4a5c73;
+  --ink-subtle: #6b7c92;
+  --ink-inverse: #ffffff;
+
+  /* 4. Bordes */
+  --line: #dde5ef;
+  --line-strong: #c3d0e0;
+
+  /* 5. Estados */
+  --success: #0f7a55;
+  --success-surface: #e8f6f0;
+  --warning: #9a5b06;
+  --warning-surface: #fdf4e5;
+  --danger: #b23b34;
+  --danger-surface: #fceceb;
+
+  /* 6. Elevación */
+  --card-radius: 0.875rem;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", "Consolas", monospace;
+
+  /* Marca */
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+  --color-brand-950: var(--brand-950);
+  --color-brand: var(--brand-700);
+  --color-brand-strong: var(--brand-800);
+
+  /* Superficies */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-brand: var(--surface-brand);
+
+  /* Texto */
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-ink-inverse: var(--ink-inverse);
+
+  /* Bordes */
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  /* Estados */
+  --color-success: var(--success);
+  --color-success-surface: var(--success-surface);
+  --color-warning: var(--warning);
+  --color-warning-surface: var(--warning-surface);
+  --color-danger: var(--danger);
+  --color-danger-surface: var(--danger-surface);
+
+  /* Compatibilidad con utilidades existentes */
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+
+  /* Elevación */
+  --radius-card: var(--card-radius);
+  --shadow-card: 0 1px 2px rgb(15 30 51 / 0.04), 0 8px 24px -12px rgb(15 30 51 / 0.12);
+  --shadow-raised: 0 1px 3px rgb(15 30 51 / 0.06), 0 16px 40px -20px rgb(15 30 51 / 0.18);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    color-scheme: light;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    min-height: 100%;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: var(--brand-100);
+    color: var(--brand-900);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-600);
+    outline-offset: 2px;
+  }
 }

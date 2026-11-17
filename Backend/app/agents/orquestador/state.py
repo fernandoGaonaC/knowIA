@@ -8,11 +8,12 @@ class OrquestadorEstado(TypedDict, total=False):
     area: str | None
     chunks: list[ChunkRecuperado]
     tipo_respuesta: Literal["simple", "tecnica", "compleja", "diagrama"]
+    pide_diagrama: bool
     es_proceso: bool
     necesita_rag: bool
     area_contexto: str | None
     directriz_estilo: str
+    consulta_busqueda: str
     resultado_consultor: str
     resultado_escritor: str
-    resultado_arquitecto: str
     resultado_diseñador: str

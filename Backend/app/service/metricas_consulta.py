@@ -62,7 +62,7 @@ class RegistroConsulta:
         with self.bloqueo:
             self.datos["nodos"].append(nodo)
             if isinstance(resultado, dict):
-                for clave in ("tipo_respuesta", "necesita_rag", "es_proceso"):
+                for clave in ("tipo_respuesta", "necesita_rag", "es_proceso", "pide_diagrama"):
                     if clave in resultado:
                         self.datos[clave] = resultado[clave]
                 if "chunks" in resultado:
@@ -224,7 +224,7 @@ def main():
             f"{valores['media_ms']:>12.3f} {valores['p50_ms']:>12.3f} "
             f"{valores['p95_ms']:>12.3f} {valores['max_ms']:>12.3f}"
         )
-    print("Los nodos paralelos se solapan: no sumes sus tiempos como latencia total.")
+    print("Los nodos pueden solaparse si el grafo los ejecuta en paralelo: no sumes sus tiempos como latencia total.")
     print("El total mide el servicio hasta preparar la respuesta, no el renderizado frontend.")
 
 
