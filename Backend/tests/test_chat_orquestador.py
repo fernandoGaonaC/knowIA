@@ -1,6 +1,7 @@
 import unittest
 import asyncio
 import os
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -22,8 +23,9 @@ from app.rag.generation import (
 )
 from app.rag.retrieval import (
     ChunkRecuperado, RetrievalError, _colecciones_compatibles,
-    _seleccionar_diversos, recuperar_chunks,
+    _expandir_documento_especifico, _seleccionar_diversos, recuperar_chunks,
 )
+from app.service.chunker import cortadorDocumento
 from app.service.Consulta import consultar, consultar_stream
 
 
@@ -108,8 +110,8 @@ class ChatOrquestadorTests(unittest.TestCase):
                 self.disenador.invoke.reset_mock()
                 with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]) as buscar:
                     with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
-                        respuesta = consultar("¿Cuál es el proceso?", "ventas")
-                buscar.assert_called_once_with("¿Cuál es el proceso?", area="ventas")
+                        respuesta = consultar("¿Cuál es la política?", "ventas")
+                buscar.assert_called_once_with("¿Cuál es la política?", area="ventas")
                 self.assertEqual(respuesta.fuentes[0].fuente, "manual.md")
                 self.escritor.invoke.assert_called_once()
                 self.assertEqual(self.disenador.invoke.called, ruta == "diagrama")
@@ -147,7 +149,7 @@ class ChatOrquestadorTests(unittest.TestCase):
         config = {"configurable": {"thread_id": str(uuid4())}}
         with patch("app.agents.orquestador.graph.recuperar_chunks", return_value=[chunk()]):
             updates = list(self.grafo.stream(
-                {"messages": [HumanMessage(content="Proceso")], "area": "ventas"},
+                {"messages": [HumanMessage(content="Consulta")], "area": "ventas"},
                 config=config, stream_mode="updates",
             ))
         consultor = next(update["consultor"] for update in updates if "consultor" in update)
@@ -265,6 +267,88 @@ class ChatOrquestadorTests(unittest.TestCase):
         self.assertIn('E1["Planificación"]', respuesta.respuesta)
         self.assertIn('E3["Pruebas (QA)"]', respuesta.respuesta)
         self.assertIn("E1 --> E2", respuesta.respuesta)
+
+    def test_pregunta_de_proceso_genera_diagrama_sin_pedirlo(self):
+        """Una consulta sobre un proceso debe incluir su flujo Mermaid."""
+        self.clasificar("tecnica", es_proceso=True)
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(content="Texto [1].")]
+        }
+        proceso = ChunkRecuperado(
+            texto=(
+                "1. Requerimiento\n\nEl área solicita el insumo.\n\n"
+                "2. Validación Presupuestal\n\nFinanzas valida el saldo.\n\n"
+                "3. Cotización\n\nCompras pide tres cotizaciones.\n\n"
+                "4. Aprobación y Orden de Compra\n\nGerencia aprueba.\n\n"
+                "5. Recepción y Cierre\n\nAlmacén recibe la mercancía."
+            ),
+            fuente="Acta_Proceso_Compras.md",
+            area_id="proceso",
+            documento_id="compras",
+            chunk_index=0,
+            score=0.9,
+            coleccion="proceso__modelo_3",
+        )
+        with patch(
+            "app.agents.orquestador.graph.recuperar_chunks",
+            return_value=[proceso],
+        ):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("¿Cuál es el proceso de compras?")
+        # El flujo se construye desde las etapas, sin otra llamada al modelo.
+        self.assertFalse(self.disenador.invoke.called)
+        self.assertIn("```mermaid", respuesta.respuesta)
+        self.assertIn('E1["Requerimiento"]', respuesta.respuesta)
+        self.assertIn('E5["Recepción y Cierre"]', respuesta.respuesta)
+        self.assertIn("E1 --> E2", respuesta.respuesta)
+
+    def test_detecta_proceso_aunque_el_clasificador_no_lo_marque(self):
+        """Si el LLM no marca es_proceso, la pregunta con "proceso" lo activa."""
+        self.clasificar("simple", es_proceso=False)
+        self.escritor.invoke.return_value = {
+            "messages": [AIMessage(content="Texto [1].")]
+        }
+        proceso = ChunkRecuperado(
+            texto=(
+                "1. Recepción y Radicación\n\nSe recibe la solicitud.\n\n"
+                "2. Clasificación y Escalamiento\n\nSe categoriza la urgencia.\n\n"
+                "3. Análisis y Resolución\n\nSe investiga la causa."
+            ),
+            fuente="Acta_Proceso_PQRS.md",
+            area_id="proceso",
+            documento_id="pqrs",
+            chunk_index=0,
+            score=0.9,
+            coleccion="proceso__modelo_3",
+        )
+        with patch(
+            "app.agents.orquestador.graph.recuperar_chunks",
+            return_value=[proceso],
+        ):
+            with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
+                respuesta = consultar("¿Cuál es el proceso de PQRS?")
+        self.assertIn("```mermaid", respuesta.respuesta)
+        self.assertIn('E1["Recepción y Radicación"]', respuesta.respuesta)
+
+    def test_extraer_etapas_de_lista_numerada_de_proceso(self):
+        texto = (
+            "1. Requerimiento\n\nEl área solicita.\n\n"
+            "2. Validación Presupuestal\n\nFinanzas valida.\n\n"
+            "3. Cotización\n\nCompras cotiza.\n"
+        )
+        self.assertEqual(extraer_etapas([chunk(texto=texto)]), "")
+        proceso = ChunkRecuperado(
+            texto=texto,
+            fuente="Acta_Proceso_Compras.md",
+            area_id="proceso",
+            documento_id="compras",
+            chunk_index=0,
+            score=0.9,
+            coleccion="proceso__modelo_3",
+        )
+        etapas = extraer_etapas([proceso])
+        self.assertIn("1. Requerimiento", etapas)
+        self.assertIn("3. Cotización", etapas)
 
     def test_historial_reciente_acotado_y_mermaid_excluido(self):
         self.clasificar()
@@ -579,6 +663,94 @@ flowchart TD
             with patch("app.rag.retrieval.client.collection_exists", side_effect=RuntimeError("Qdrant")):
                 with self.assertRaises(RetrievalError):
                     recuperar_chunks("Pregunta", area="ventas")
+
+    def test_chunker_reconstruye_tablas_partidas_y_conserva_lista_novedades_completa(self):
+        texto_spotify = Path(
+            __file__
+        ).resolve().parents[1] / "documentos" / "actas" / "Acta_02_Spotify_v9.1.0__0fd766a3.md"
+        chunks = cortadorDocumento(texto_spotify.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(chunks), 3)
+        # El chunk 0 debe tener prefijo contextual y las 5 novedades completas sin cortar la novedad 4 o 5
+        self.assertIn("[Acta N.º 002-2026 | Aplicación: Spotify | Versión: v9.1.0", chunks[0])
+        self.assertIn("1 Mezcla diaria con recomendaciones por estado de ánimo", chunks[0])
+        self.assertIn("4 Ecualizador adaptativo", chunks[0])
+        self.assertIn("5 Widget para pantalla de bloqueo", chunks[0])
+        # El comentario de Laura Cifuentes partido en 3 líneas queda unido en una sola línea
+        self.assertIn(
+            "Laura Cifuentes (Operaciones): Solicita un plan de contingencia",
+            chunks[1],
+        )
+
+    def test_expansion_documento_especifico_recupera_todas_las_secciones_de_la_app(self):
+        resultados = [
+            chunk("Acta_01_WhatsApp_v2.26.14.pdf", "doc-wa", 0, 0.82, "Aplicación: WhatsApp"),
+            chunk("Acta_02_Spotify_v9.1.0.pdf", "doc-sp", 0, 0.75, "Aplicación: Spotify"),
+            chunk("Acta_03_Instagram_v315.0.pdf", "doc-ig", 0, 0.73, "Aplicación: Instagram"),
+        ]
+        puntos_wa = [
+            SimpleNamespace(payload={
+                "texto": "Aplicación: WhatsApp\n2. Lista de novedades\n5 Nuevo editor de stickers Multimedia Baja Pendiente",
+                "fuente": "Acta_01_WhatsApp_v2.26.14.pdf",
+                "area_id": "docs",
+                "documento_id": "doc-wa",
+                "chunk_index": 0,
+            }),
+            SimpleNamespace(payload={
+                "texto": "4. Integrantes del equipo\nEsteban Lozano Peña Analista de Seguridad Seguridad Ausente",
+                "fuente": "Acta_01_WhatsApp_v2.26.14.pdf",
+                "area_id": "docs",
+                "documento_id": "doc-wa",
+                "chunk_index": 1,
+            }),
+            SimpleNamespace(payload={
+                "texto": "6. Firmas de conformidad\nCamila Restrepo Ortiz Andrés Felipe Mora",
+                "fuente": "Acta_01_WhatsApp_v2.26.14.pdf",
+                "area_id": "docs",
+                "documento_id": "doc-wa",
+                "chunk_index": 2,
+            }),
+        ]
+        with patch("app.rag.retrieval.listar_chunks_documento", return_value=puntos_wa):
+            seleccion = _expandir_documento_especifico(
+                "Según el Acta 01 de WhatsApp, ¿cuáles son las 5 novedades y quién estuvo ausente?",
+                resultados,
+                top_k=5,
+            )
+        self.assertIsNotNone(seleccion)
+        self.assertEqual([c.chunk_index for c in seleccion], [0, 1, 2])
+        self.assertTrue(all(c.documento_id == "doc-wa" for c in seleccion))
+
+    def test_anotar_citas_conserva_filas_de_tabla_y_elimina_citas_en_negaciones(self):
+        chunks = [
+            chunk(
+                "Acta_01_WhatsApp_v2.26.14.pdf",
+                "doc-wa",
+                0,
+                0.9,
+                texto=(
+                    "1 Bloqueo de chats con huella y rostro Seguridad Alta Completado\n"
+                    "5 Nuevo editor de stickers Multimedia Baja Pendiente"
+                ),
+            ),
+            chunk(
+                "Acta_06_Proceso_Gestion_de_Actualizaciones.pdf",
+                "doc-proc",
+                0,
+                0.7,
+                texto="Proceso: Gestión de actualizaciones de aplicaciones móviles",
+            ),
+        ]
+        respuesta_llm = (
+            "| N.º | Novedad | Módulo | Prioridad | Estado |\n"
+            "| --- | --- | --- | --- | --- |\n"
+            "| 1 | Bloqueo de chats con huella y rostro | Seguridad | Alta | Completado |\n"
+            "* [1]\n"
+            "No se encontró información sobre la entrega de actualizaciones de aplicaciones móviles. [2]"
+        )
+        anotado = anotar_citas(respuesta_llm, chunks)
+        self.assertIn("| 1 | Bloqueo de chats con huella y rostro | Seguridad | Alta | Completado [1] |", anotado)
+        self.assertNotIn("* [1]", anotado)
+        self.assertNotIn("[2]", anotado)
 
 
 if __name__ == "__main__":

@@ -98,6 +98,134 @@ def _coincide(termino: str, texto: str) -> bool:
     return False
 
 
+def _tokens_Identidad_fuente(fuente: str, texto_primer_chunk: str = "") -> set[str]:
+    """Extrae tokens distintivos del nombre de archivo y encabezado (app, versión, número de acta)."""
+    base = _normalizar(fuente.rsplit(".", 1)[0].replace("_", " ").replace("-", " "))
+    tokens: set[str] = set()
+    for palabra in base.split():
+        limpia = "".join(c for c in palabra if c.isalnum())
+        if not limpia or limpia in PALABRAS_GENERICAS or limpia in ("pdf", "docx", "md", "txt"):
+            continue
+        # Conserva números de acta ("01", "001", "02") y nombres/versiones ("whatsapp", "v315", "v14")
+        if limpia.isdigit():
+            tokens.add(limpia.lstrip("0") or "0")
+            tokens.add(limpia.zfill(2))
+            tokens.add(limpia.zfill(3))
+        elif len(limpia) >= 3:
+            tokens.add(limpia)
+    for linea in texto_primer_chunk.splitlines()[:6]:
+        norm = _normalizar(linea)
+        if "aplicacion:" in norm:
+            app = norm.split("aplicacion:", 1)[1].split("|")[0].strip()
+            for p in app.split():
+                limpia = "".join(c for c in p if c.isalnum())
+                if len(limpia) >= 3 and limpia not in PALABRAS_GENERICAS:
+                    tokens.add(limpia)
+    return tokens
+
+
+def _documentos_mencionados(
+    pregunta: str, resultados: list[ChunkRecuperado]
+) -> set[tuple[str, str]]:
+    """Detecta si la consulta menciona explícitamente el documento/aplicación/número de acta."""
+    pregunta_norm = _normalizar(pregunta)
+    palabras_pregunta = {
+        "".join(c for c in p if c.isalnum())
+        for p in pregunta_norm.replace("-", " ").split()
+    }
+    # Detectar menciones explícitas tipo "acta 01", "acta 1", "acta n.º 002"
+    import re
+    numeros_acta_pregunta = {
+        m.lstrip("0") or "0"
+        for m in re.findall(r"\bacta\s*(?:n\.?[º°o]?\s*)?0*(\d{1,3})\b", pregunta_norm)
+    }
+
+    por_doc: dict[tuple[str, str], list[ChunkRecuperado]] = {}
+    for r in resultados:
+        if r.documento_id:
+            por_doc.setdefault((r.coleccion, r.documento_id), []).append(r)
+
+    coincidentes: set[tuple[str, str]] = set()
+    for clave, chunks_doc in por_doc.items():
+        primero = min(chunks_doc, key=lambda c: c.chunk_index)
+        tokens_doc = _tokens_Identidad_fuente(primero.fuente, primero.texto)
+        # Coincidencia por número de acta explícito
+        if numeros_acta_pregunta and (numeros_acta_pregunta & tokens_doc):
+            coincidentes.add(clave)
+            continue
+        # Coincidencia por nombre de aplicación o identificador específico del documento (no numérico corto)
+        tokens_nombre = {
+            t for t in tokens_doc
+            if not t.isdigit() and len(t) >= 4 and not t.startswith("v")
+            and t not in ("gestion", "actualizaciones", "aplicaciones", "moviles", "entrega", "formalizacion")
+        }
+        if any(t in palabras_pregunta or t in pregunta_norm for t in tokens_nombre):
+            coincidentes.add(clave)
+    return coincidentes
+
+
+def _puntuar_relevancia_chunk(pregunta: str, chunk: ChunkRecuperado) -> float:
+    """Combina el score vectorial con la coincidencia léxica de términos de la pregunta."""
+    terminos = _terminos_relevantes(pregunta)
+    if not terminos:
+        return chunk.score
+    texto_norm = _normalizar(chunk.texto)
+    aciertos = sum(1 for t in terminos if _coincide(t, texto_norm))
+    bonus_lexico = 0.15 * (aciertos / len(terminos))
+    return chunk.score + bonus_lexico
+
+
+def _expandir_documento_especifico(
+    pregunta: str,
+    resultados: list[ChunkRecuperado],
+    top_k: int,
+) -> list[ChunkRecuperado] | None:
+    """Cuando la consulta menciona un documento o aplicación específica, recupera todos sus chunks relevantes.
+
+    En actas con plantilla idéntica, una pregunta sobre una app o sobre varias secciones
+    de la misma acta (ej. responsable + novedades + ausentes + firmas) necesita los chunks
+    de esa acta en lugar de rellenar el top_k con encabezados de otras actas.
+    """
+    mencionados = _documentos_mencionados(pregunta, resultados)
+    if not mencionados:
+        return None
+
+    expandidos: list[ChunkRecuperado] = []
+    for coleccion, documento_id in mencionados:
+        Existentes = [
+            r for r in resultados
+            if r.coleccion == coleccion and r.documento_id == documento_id
+        ]
+        mejor_score = max((r.score for r in Existentes), default=0.7)
+        try:
+            puntos = listar_chunks_documento(coleccion, documento_id, limite=16)
+        except Exception:  # noqa: BLE001 - fallback seguro a los ya recuperados
+            puntos = []
+        if puntos:
+            for punto in puntos:
+                ch = _chunk_desde_punto(punto, coleccion, mejor_score)
+                ch.score = _puntuar_relevancia_chunk(pregunta, ch)
+                expandidos.append(ch)
+        else:
+            for ch in Existentes:
+                expandidos.append(ch)
+
+    if not expandidos:
+        return None
+
+    # Si es un único documento corto (<= top_k chunks), devolver sus chunks en orden de documento
+    if len(mencionados) == 1 and len(expandidos) <= top_k:
+        expandidos.sort(key=lambda c: c.chunk_index)
+        return expandidos
+
+    # Si supera top_k o hay varios documentos mencionados, priorizar los chunks con mayor relevancia híbrida
+    expandidos.sort(key=lambda c: c.score, reverse=True)
+    seleccion = expandidos[:top_k]
+    if len(mencionados) == 1:
+        seleccion.sort(key=lambda c: c.chunk_index)
+    return seleccion
+
+
 def _es_consulta_de_proceso(pregunta: str) -> bool:
     texto = _normalizar(pregunta)
     return any(palabra in texto for palabra in PALABRAS_PROCESO)
@@ -281,5 +409,8 @@ def recuperar_chunks(
             resultados.append(_chunk_desde_punto(punto, coleccion, float(punto.score)))
 
     resultados.sort(key=lambda resultado: resultado.score, reverse=True)
+    especificos = _expandir_documento_especifico(pregunta, resultados, top_k)
+    if especificos is not None:
+        return especificos
     seleccionados = _seleccionar_diversos(resultados, top_k, max_por_documento)
     return _expandir_documento_proceso(pregunta, resultados, seleccionados, top_k)

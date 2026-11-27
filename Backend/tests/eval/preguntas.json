@@ -1,0 +1,74 @@
+[
+  {
+    "id": "Q01_spotify_encargado",
+    "categoria": "app_especifica",
+    "pregunta": "¿Quién es el encargado de las actas de Spotify (quién entrega y quién recibe)?",
+    "documento_esperado": "Acta_02_Spotify_v9.1.0.pdf",
+    "respuesta_esperada": "El responsable que entrega es Mateo Salazar Giraldo (Gerente de Ingeniería) y quien recibe es Laura Cifuentes Rey (Directora de Operaciones).",
+    "datos_clave": ["Mateo Salazar Giraldo", "Laura Cifuentes Rey"],
+    "datos_prohibidos": ["Gabriela Nieto Castaño"]
+  },
+  {
+    "id": "Q02_spotify_ecualizador",
+    "categoria": "tabla_columnas",
+    "pregunta": "En Spotify, ¿a qué módulo pertenece el ecualizador adaptativo, cuál es su prioridad y su estado?",
+    "documento_esperado": "Acta_02_Spotify_v9.1.0.pdf",
+    "respuesta_esperada": "El ecualizador adaptativo pertenece al módulo Audio, tiene prioridad Media y estado Completado.",
+    "datos_clave": ["Audio", "Media", "Completado"],
+    "datos_prohibidos": ["Reproductor", "Plataforma"]
+  },
+  {
+    "id": "Q03_whatsapp_compuesta",
+    "categoria": "compuesta",
+    "pregunta": "Según el Acta 01 de WhatsApp (v2.26.14), ¿quién es el responsable y cuál es su cargo, cuáles son las 5 novedades con su módulo, prioridad y estado, y qué integrante del equipo estuvo ausente?",
+    "documento_esperado": "Acta_01_WhatsApp_v2.26.14.pdf",
+    "respuesta_esperada": "Responsable: Camila Restrepo Ortiz (Líder de Producto). Novedades: 1) Bloqueo de chats con huella y rostro (Seguridad, Alta, Completado), 2) Comunidades con hasta 5.000 miembros (Grupos, Alta, Completado), 3) Mensajes de voz con transcripción (Mensajería, Media, Completado), 4) Modo ahorro de datos en llamadas (Llamadas, Media, Completado), 5) Nuevo editor de stickers (Multimedia, Baja, Pendiente). Integrante ausente: Esteban Lozano Peña (Analista de Seguridad).",
+    "datos_clave": ["Camila Restrepo Ortiz", "Líder de Producto", "Nuevo editor de stickers", "Multimedia", "Baja", "Pendiente", "Esteban Lozano Peña"],
+    "datos_prohibidos": ["No se menciona a ningún integrante ausente", "Diagrama"]
+  },
+  {
+    "id": "Q04_uber_novedades_tabla",
+    "categoria": "tabla_columnas",
+    "pregunta": "¿Cuáles son las 5 novedades del acta de Uber (v4.520) con su respectivo módulo, prioridad y estado?",
+    "documento_esperado": "Acta_05_Uber_v4.520.pdf",
+    "respuesta_esperada": "1) Programación de viajes con hasta 30 días de anticipación (Viajes, Alta, Completado), 2) Botón de seguridad con compartir ubicación en vivo (Seguridad, Alta, Completado), 3) Pagos fraccionados entre pasajeros (Pagos, Media, Completado), 4) Estimación de precios más precisa con tráfico (Tarifas, Media, Completado), 5) Asistente de ayuda con respuestas guiadas (Soporte, Baja, Pendiente).",
+    "datos_clave": ["Programación de viajes", "Viajes", "Botón de seguridad", "Pagos fraccionados", "Estimación de precios", "Tarifas", "Asistente de ayuda", "Soporte", "Pendiente"],
+    "datos_prohibidos": []
+  },
+  {
+    "id": "Q05_instagram_firmas_y_comentarios",
+    "categoria": "compuesta",
+    "pregunta": "En el acta de Instagram v315.0, ¿quiénes firman la entrega y recepción, y qué comentario hizo Paula Jiménez de QA?",
+    "documento_esperado": "Acta_03_Instagram_v315.0.pdf",
+    "respuesta_esperada": "Entrega: Daniela Arango Cruz (Directora de Proyecto) y recibe: Sebastián Ruiz Navarro (Gerente de Lanzamientos). Paula Jiménez (QA) comentó que los tres casos pendientes corresponden a ajustes visuales en dispositivos de pantalla pequeña.",
+    "datos_clave": ["Daniela Arango Cruz", "Sebastián Ruiz Navarro", "ajustes visuales", "pantalla pequeña"],
+    "datos_prohibidos": []
+  },
+  {
+    "id": "Q06_netflix_ausente_y_novedad5",
+    "categoria": "compuesta",
+    "pregunta": "En el acta de Netflix v14.8, ¿qué integrante estuvo ausente, cuál es su rol y por qué quedó pendiente la novedad 5 según QA?",
+    "documento_esperado": "Acta_04_Netflix_v14.8.pdf",
+    "respuesta_esperada": "Estuvo ausente Mariana Escobar Londoño (Analista de Contenidos, área Contenidos). Según Felipe Cortés (QA), el modo cine con audio espacial no alcanzó la calidad esperada en televisores antiguos.",
+    "datos_clave": ["Mariana Escobar Londoño", "Analista de Contenidos", "modo cine con audio espacial", "televisores antiguos"],
+    "datos_prohibidos": []
+  },
+  {
+    "id": "Q07_proceso_etapas_tabla",
+    "categoria": "tabla_columnas",
+    "pregunta": "Según el Acta 06 del proceso de gestión de actualizaciones, ¿cuáles son las 6 etapas del proceso con su responsable, plazo y entregable?",
+    "documento_esperado": "Acta_06_Proceso_Gestion_de_Actualizaciones.pdf",
+    "respuesta_esperada": "1) Planificación (Producto, 5 días, Plan de versión), 2) Desarrollo (Ingeniería, 15 días, Código congelado), 3) Pruebas (QA) (Calidad, 7 días, Informe de pruebas), 4) Aprobación (Comité de lanzamiento, 2 días, Acta de entrega), 5) Despliegue gradual (Operaciones, 10 días, Registro de despliegue), 6) Monitoreo (Analítica, 7 días, Informe posterior).",
+    "datos_clave": ["Planificación", "5 días", "Plan de versión", "Desarrollo", "15 días", "Pruebas", "7 días", "Aprobación", "2 días", "Despliegue", "10 días", "Monitoreo", "Informe posterior"],
+    "datos_prohibidos": []
+  },
+  {
+    "id": "Q08_dato_inexistente",
+    "categoria": "inexistente",
+    "pregunta": "¿Cuál fue el presupuesto en dólares aprobado para la actualización de WhatsApp v2.26.14 y qué proveedor externo auditó el código?",
+    "documento_esperado": "Acta_01_WhatsApp_v2.26.14.pdf",
+    "respuesta_esperada": "No se menciona ningún presupuesto en dólares ni ningún proveedor externo de auditoría en los documentos disponibles.",
+    "datos_clave": [],
+    "datos_prohibidos": ["USD", "$"]
+  }
+]

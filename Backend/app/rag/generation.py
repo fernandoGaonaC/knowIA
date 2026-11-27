@@ -33,8 +33,39 @@ def _tokens_cita(texto: str) -> set[str]:
     }
 
 
+_ETAPA_EN_LISTA = re.compile(
+    r"^\s*(?:#{1,6}\s*)?(?:\*\*)?(\d{1,2})[.)]\s+(.{3,90}?)(?:\*\*)?\s*$"
+)
+
+
+def _es_chunk_de_proceso(chunk: ChunkRecuperado) -> bool:
+    return chunk.area_id == "proceso" or chunk.coleccion.startswith("proceso")
+
+
+def _etapas_en_lista(texto: str) -> dict[int, str]:
+    """Detecta etapas escritas como lista numerada ("1. Requerimiento").
+
+    Las actas de proceso usan este formato en lugar de tablas, así que sin
+    este paso no se detecta ninguna etapa y no se puede dibujar el flujo.
+    """
+    etapas: dict[int, str] = {}
+    for linea in texto.splitlines():
+        limpia = linea.strip()
+        if not limpia or limpia.startswith("|"):
+            continue
+        coincidencia = _ETAPA_EN_LISTA.match(limpia)
+        if not coincidencia:
+            continue
+        numero = int(coincidencia.group(1))
+        nombre = coincidencia.group(2).strip().rstrip(".:;")
+        if not nombre or nombre.lower().startswith(("fuente", "referencia", "http")):
+            continue
+        etapas.setdefault(numero, nombre)
+    return etapas
+
+
 def extraer_etapas(chunks: list[ChunkRecuperado]) -> str:
-    """Extrae una lista limpia de etapas desde tablas Markdown del contexto."""
+    """Extrae una lista limpia de etapas desde tablas o listas del contexto."""
     etapas: dict[int, tuple[str, str, str]] = {}
     ultimo_nombre = ""
     for chunk in chunks:
@@ -73,19 +104,39 @@ def extraer_etapas(chunks: list[ChunkRecuperado]) -> str:
                 nombre = ultimo_nombre
             if not nombre:
                 continue
+            responsable = ""
             duracion = ""
             entregable = ""
-            for celda in celdas[1:]:
+            for idx_celda, celda in enumerate(celdas[1:], start=1):
                 encontrado = re.search(r"(\d+)\s*d[ií]as?\s*(.*)", celda, re.I)
                 if encontrado:
                     duracion = f"{encontrado.group(1)} días"
                     entregable = encontrado.group(2).strip()
+                    # Buscar responsable en la celda previa no vacía
+                    for previa in reversed(celdas[1:idx_celda]):
+                        if previa and not re.fullmatch(r"[-:\s]+", previa):
+                            responsable = previa.strip()
+                            break
                     break
             if duracion and numero not in etapas:
                 etapas[numero] = (nombre, duracion, entregable)
             ultimo_nombre = nombre
+
+    # Los documentos de proceso describen sus etapas como lista numerada
+    # ("1. Requerimiento"), no como tabla. Sin este paso no se detectan y el
+    # diagrama del proceso nunca se llega a construir. Solo se usa cuando la
+    # tabla no aportó etapas, para no mezclar secciones del documento con
+    # etapas del flujo.
+    if len(etapas) < 2:
+        for chunk in chunks:
+            if not _es_chunk_de_proceso(chunk):
+                continue
+            for numero, nombre in _etapas_en_lista(chunk.texto).items():
+                etapas.setdefault(numero, (nombre, "", ""))
+
     return "\n".join(
-        f"{numero}. {nombre} — {duracion}"
+        f"{numero}. {nombre}"
+        + (f" — {duracion}" if duracion else "")
         + (f" — {entregable}" if entregable else "")
         for numero, (nombre, duracion, entregable) in sorted(etapas.items())
     )
@@ -110,6 +161,20 @@ def _mejor_coincidencia(
     return mejor_indice, mejor_valor
 
 
+def _es_fila_encabezado_o_separador_tabla(limpia: str) -> bool:
+    if not limpia.startswith("|"):
+        return False
+    celdas = [c.strip() for c in limpia.strip("|").split("|")]
+    if not celdas:
+        return True
+    if all(re.fullmatch(r"[-:\s]*", c) for c in celdas):
+        return True
+    primera = celdas[0].lower()
+    if primera in ("n.º", "n°", "n.º novedad", "n.º etapa", "hito", "nombre", "autor", "indicador", "riesgo", "rol", "compromiso", "campo", "elemento", "tipo"):
+        return True
+    return False
+
+
 def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
     """Añade [n] a las líneas factuales que coinciden con un chunk.
 
@@ -126,9 +191,19 @@ def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
         limpia = linea.strip()
         if not limpia:
             continue
-        if limpia.startswith(("#", "```", "|", ">")):
+        if limpia.startswith(("#", "```", ">")):
             continue
+        if limpia.startswith("|"):
+            if _es_fila_encabezado_o_separador_tabla(limpia):
+                continue
         if re.fullmatch(r"[-=*_\s]+", limpia):
+            continue
+        # Descartar viñetas vacías tipo "* [1]" o "- [2]" o líneas de cabecera copiadas del prompt
+        if re.fullmatch(r"[-*+]\s*(?:\[\d+\]\s*)+", limpia):
+            lineas[indice] = ""
+            continue
+        if re.match(r"^(?:\[\d+\]\s*)?Fuente:\s+\S+\s*\|\s*Área:\s+", limpia, re.IGNORECASE):
+            lineas[indice] = ""
             continue
         if limpia.endswith(":"):
             continue
@@ -138,8 +213,23 @@ def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
         if limpia.startswith("**") and limpia.endswith("**"):
             continue
 
+        es_afirmacion_negativa = bool(
+            re.match(
+                r"^(?:[-*+]\s*)?(?:no\s+se\s+(?:menciona|especifica|encontr[oó]|proporciona|dispone|indica)|"
+                r"\(?no\s+se\s+especifica)",
+                limpia,
+                re.IGNORECASE,
+            )
+        )
+
         mejor_indice, mejor_coincidencia = _mejor_coincidencia(
             tokens, tokens_chunks
+        )
+        # Normalizar citas múltiples tipo "[1, 2]" a "[1] [2]"
+        limpia = re.sub(
+            r"\[(\d+(?:\s*,\s*\d+)+)\]",
+            lambda m: " ".join(f"[{n.strip()}]" for n in m.group(1).split(",")),
+            limpia,
         )
         citas = [int(numero) for numero in re.findall(r"\[(\d+)\]", limpia)]
         if citas:
@@ -147,10 +237,19 @@ def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
             # construir_respuesta la detecte y aplique el fallback.
             if any(not 1 <= numero <= len(chunks) for numero in citas):
                 continue
+            if es_afirmacion_negativa:
+                # Las afirmaciones de ausencia de información no deben citar un chunk espurio
+                base = re.sub(r"\s*\[\d+\]", "", limpia).rstrip()
+                lineas[indice] = base
+                continue
             validas: list[int] = []
             for numero in dict.fromkeys(citas):
                 respaldo = _coincidencia(tokens, tokens_chunks[numero - 1])
-                if respaldo >= 0.2:
+                if respaldo >= 0.2 and (
+                    mejor_indice is None
+                    or numero == mejor_indice
+                    or respaldo >= mejor_coincidencia - 0.15
+                ):
                     validas.append(numero)
                 elif (
                     mejor_coincidencia >= 0.25
@@ -158,14 +257,16 @@ def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
                 ):
                     # Hay un fragmento claramente mejor: la cita no se sostiene.
                     continue
-                else:
-                    # Sin evidencia suficiente para descartarla.
+                elif respaldo >= 0.15:
                     validas.append(numero)
             if validas:
                 if validas != citas:
                     base = re.sub(r"\s*\[\d+\]", "", limpia).rstrip()
-                    marcas = "".join(f" [{numero}]" for numero in validas)
-                    lineas[indice] = base + marcas
+                    if base.startswith("|") and base.endswith("|"):
+                        lineas[indice] = base[:-1].rstrip() + "".join(f" [{n}]" for n in validas) + " |"
+                    else:
+                        marcas = "".join(f" [{numero}]" for numero in validas)
+                        lineas[indice] = base + marcas
                 continue
             # Ninguna cita existente tiene respaldo: se eliminan y se intenta
             # asignar la mejor coincidencia real.
@@ -178,9 +279,12 @@ def anotar_citas(contenido: str, chunks: list[ChunkRecuperado]) -> str:
                 tokens, tokens_chunks
             )
 
-        if mejor_indice is not None and mejor_coincidencia >= 0.25:
-            lineas[indice] = limpia + f" [{mejor_indice}]"
-    return "\n".join(lineas)
+        if not es_afirmacion_negativa and mejor_indice is not None and mejor_coincidencia >= 0.25:
+            if limpia.startswith("|") and limpia.endswith("|"):
+                lineas[indice] = limpia[:-1].rstrip() + f" [{mejor_indice}] |"
+            else:
+                lineas[indice] = limpia + f" [{mejor_indice}]"
+    return "\n".join(linea for linea in lineas if linea is not None)
 
 
 def es_fallback(contenido: str) -> bool:
@@ -259,11 +363,17 @@ def generar_respuesta(
 def quitar_referencias(texto: str) -> str:
     """Elimina bloques de referencias; la UI muestra las fuentes aparte."""
     limpio = re.sub(
-        r"\n*\s*(?:\*\*)?(?:Referencias|Fuentes)(?:\*\*)?\s*:?\s*\n"
+        r"\n*\s*(?:\*\*)?(?:Referencias?|Fuentes?)(?:\*\*)?\s*:?\s*(?:\[\d+\][^\n]*)?\n?"
         r"(?:[-=]{3,}\s*\n)?\s*"
-        r"(?:[ \t]*[-*]?\s*\[\d+\][^\n]*\n?)+",
+        r"(?:[ \t]*[-*]?\s*(?:\[\d+\]|Fuente:)[^\n]*\n?)*",
         "",
         texto or "",
+        flags=re.IGNORECASE,
+    )
+    limpio = re.sub(
+        r"\n?[ \t]*(?:\[\d+\]\s*)?Fuente:\s+[^\n]+\|\s*Área:\s+[^\n]+",
+        "",
+        limpio,
         flags=re.IGNORECASE,
     )
     return limpio.strip() or texto
