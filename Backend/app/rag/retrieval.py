@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from app.rag.embeddings import (
+    SesionExpiradaError,
     embeber_consulta,
     nombre_coleccion,
     sufijo_coleccion,
@@ -352,6 +353,7 @@ def recuperar_chunks(
     area: str | None = None,
     top_k: int | None = None,
     score_threshold: float | None = None,
+    token: str | None = None,
 ) -> list[ChunkRecuperado]:
     """Busca los fragmentos más relevantes para una pregunta.
 
@@ -373,7 +375,12 @@ def recuperar_chunks(
     por_coleccion = max(_entero_env("RAG_POR_COLECCION", 4), 1)
     max_por_documento = max(_entero_env("RAG_MAX_POR_DOC", 2), 1)
 
-    vector = embeber_consulta(pregunta)
+    if not token:
+        raise SesionExpiradaError(
+            "Inicia sesión con GitHub para consultar los documentos."
+        )
+
+    vector = embeber_consulta(pregunta, token)
     dimension = len(vector)
 
     if area:

@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.api.auth import token_desde_cookies
 from app.rag.embeddings import EmbeddingsError
 from app.rag.generation import GenerationError, RespuestaRAG
 from app.service.Consulta import consultar_stream
@@ -55,6 +56,18 @@ def _serializar_fuentes(respuesta: RespuestaRAG) -> list[dict]:
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
+
+    token = token_desde_cookies(websocket.cookies)
+    if not token:
+        await websocket.send_json(
+            {
+                "type": "error",
+                "message": "Inicia sesión con GitHub para usar el chat.",
+            }
+        )
+        await websocket.close(code=4401)
+        return
+
     session_id = str(uuid4())
     try:
         while True:
@@ -94,7 +107,9 @@ async def websocket_endpoint(websocket: WebSocket):
             )
 
             try:
-                async for evento in consultar_stream(pregunta, area, session_id):
+                async for evento in consultar_stream(
+                    pregunta, area, session_id, token
+                ):
                     if isinstance(evento, RespuestaRAG):
                         await websocket.send_json(
                             {

@@ -344,17 +344,18 @@ def _construir_prompt(pregunta: str, chunks: list[ChunkRecuperado]) -> str:
 def generar_respuesta(
     pregunta: str,
     chunks: list[ChunkRecuperado],
+    token: str | None = None,
 ) -> RespuestaRAG:
     """Genera una respuesta fundamentada y devuelve solo las fuentes citadas."""
     if not chunks:
         return RespuestaRAG(respuesta=FALLBACK, fuentes=[])
 
     try:
-        respuesta_llm = obtener_llm().invoke(_construir_prompt(pregunta, chunks))
+        respuesta_llm = obtener_llm(token).invoke(_construir_prompt(pregunta, chunks))
         contenido = getattr(respuesta_llm, "content", respuesta_llm)
     except Exception as exc:  # noqa: BLE001 - dependencia externa
         raise GenerationError(
-            f"No se pudo generar la respuesta con Ollama: {exc}"
+            f"No se pudo generar la respuesta con Copilot: {exc}"
         ) from exc
 
     return construir_respuesta(str(contenido), chunks)

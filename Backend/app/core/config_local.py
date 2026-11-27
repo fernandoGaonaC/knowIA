@@ -1,30 +1,47 @@
 import os
 from pathlib import Path
+
 from dotenv import load_dotenv
-from langchain_ollama import ChatOllama
+from langchain_copilot import CopilotChatModel
+from pydantic import Field
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 
-def _crear_llm(variable_tokens: str, tokens_por_defecto: int) -> ChatOllama:
-    return ChatOllama(
-        model=os.getenv("OLLAMA_CHAT_MODEL", "llama3.1"),
-        temperature=float(os.getenv("OLLAMA_TEMPERATURE", "0")),
-        base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
-        keep_alive=-1,
-        num_ctx=4096,
-        # Evita generaciones desbocadas que dejan a Ollama ocupado.
-        num_predict=int(os.getenv(variable_tokens, str(tokens_por_defecto))),
-        client_kwargs={
-            "timeout": float(os.getenv("OLLAMA_TIMEOUT", "120")),
-        },
+class CopilotChatModelConToken(CopilotChatModel):
+    """CopilotChatModel que autentica cada sesión con el token del usuario.
+
+    langchain-copilot no expone ``github_token`` en su constructor, pero el
+    SDK de Copilot sí lo acepta al crear la sesión. Así cada usuario usa su
+    propia sesión de GitHub/Copilot sin compartir credenciales globales.
+    """
+
+    github_token: str | None = Field(default=None, exclude=True, repr=False)
+
+    def _create_session_config(self, messages=None, **kwargs):
+        config = super()._create_session_config(messages, **kwargs)
+        if self.github_token:
+            config["github_token"] = self.github_token
+        return config
+
+
+def _crear_llm(
+    variable_tokens: str,
+    tokens_por_defecto: int,
+    token: str | None = None,
+) -> CopilotChatModelConToken:
+    return CopilotChatModelConToken(
+        model_name=os.getenv("COPILOT_CHAT_MODEL", "gpt-4o"),
+        temperature=float(os.getenv("COPILOT_TEMPERATURE", "0")),
+        max_tokens=int(os.getenv(variable_tokens, str(tokens_por_defecto))),
+        streaming=os.getenv("COPILOT_STREAMING", "false").lower() == "true",
+        github_token=token,
     )
 
 
-def obtener_llm() -> ChatOllama:
-    return _crear_llm("OLLAMA_NUM_PREDICT", 1536)
+def obtener_llm(token: str | None = None) -> CopilotChatModelConToken:
+    return _crear_llm("COPILOT_MAX_TOKENS", 1536, token)
 
 
-def obtener_llm_disenador() -> ChatOllama:
-    # El diagrama es breve; un límite menor evita reintentos largos del agente.
-    return _crear_llm("OLLAMA_NUM_PREDICT_DISENADOR", 512)
+def obtener_llm_disenador(token: str | None = None) -> CopilotChatModelConToken:
+    return _crear_llm("COPILOT_MAX_TOKENS_DISENADOR", 512, token)

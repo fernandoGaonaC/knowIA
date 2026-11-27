@@ -1,9 +1,7 @@
 from typing import Literal
 import re
-
 from pydantic import BaseModel, Field
 from langchain_core.messages import RemoveMessage
-
 from app.agents.orquestador.state import OrquestadorEstado
 from app.rag.generation import FALLBACK, es_fallback
 from app.service.metricas_consulta import medir_nodo

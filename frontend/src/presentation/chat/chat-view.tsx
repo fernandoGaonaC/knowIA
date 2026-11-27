@@ -184,7 +184,7 @@ export function ChatView() {
           </div>
           <div className="flex items-center gap-3">
             <span className="hidden rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 ring-1 ring-brand-100 sm:inline-flex">
-              RAG · Ollama + Qdrant
+              RAG · GitHub Models + Qdrant
             </span>
             <Link href="/documentos" className="text-xs text-ink-muted hover:text-brand-800 hover:underline md:hidden">
               Documentos

@@ -40,11 +40,12 @@ ESTADOS_NODOS = {
 }
 
 
-@lru_cache(maxsize=1)
-def obtener_grafo():
+@lru_cache(maxsize=8)
+def obtener_grafo(token: str | None = None):
     return construir_grafo(
-        obtener_llm(),
-        llm_disenador=obtener_llm_disenador(),
+        obtener_llm(token),
+        llm_disenador=obtener_llm_disenador(token),
+        token=token,
     )
 
 
@@ -75,13 +76,16 @@ def _construir_salida(resultado: OrquestadorEstado) -> RespuestaRAG:
 
 
 def consultar(
-    pregunta: str, area: str | None = None, session_id: str | None = None
+    pregunta: str,
+    area: str | None = None,
+    session_id: str | None = None,
+    token: str | None = None,
 ) -> RespuestaRAG:
     thread_id = session_id or str(uuid4())
     registro = RegistroConsulta(thread_id, "sync")
     try:
         with activar_registro(registro):
-            resultado = obtener_grafo().invoke(
+            resultado = obtener_grafo(token).invoke(
                 _estado_inicial(pregunta, area),
                 config={"configurable": {"thread_id": thread_id}},
             )
@@ -94,7 +98,10 @@ def consultar(
 
 
 async def consultar_stream(
-    pregunta: str, area: str | None = None, session_id: str | None = None
+    pregunta: str,
+    area: str | None = None,
+    session_id: str | None = None,
+    token: str | None = None,
 ) -> AsyncIterator[dict | RespuestaRAG]:
     loop = asyncio.get_running_loop()
     bloqueos = _bloqueos.setdefault(loop, WeakValueDictionary())
@@ -111,7 +118,7 @@ async def consultar_stream(
             registro.datos["espera_sesion_ms"] = round(
                 (perf_counter() - espera) * 1000, 3
             )
-            grafo = await asyncio.to_thread(obtener_grafo)
+            grafo = await asyncio.to_thread(obtener_grafo, token)
             resultado: OrquestadorEstado = {}
             stream = grafo.astream(
                 _estado_inicial(pregunta, area),

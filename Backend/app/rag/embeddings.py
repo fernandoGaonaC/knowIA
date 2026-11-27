@@ -2,31 +2,45 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from dotenv import load_dotenv
-from langchain_ollama import OllamaEmbeddings
-
+from langchain_openai import OpenAIEmbeddings
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
-DEFAULT_MODEL = "nomic-embed-text"
-DEFAULT_BASE_URL = "http://localhost:11434"
+# Los embeddings pertenecen al proveedor central de modelos configurado por
+# el backend. No requieren un modelo local como Ollama.
+DEFAULT_MODEL = "openai/text-embedding-3-small"
+DEFAULT_BASE_URL = "https://models.github.ai/inference"
 
-DEFAULT_DOCUMENT_PREFIX = "search_document: "
-DEFAULT_QUERY_PREFIX = "search_query: "
+# Los modelos de OpenAI/GitHub no usan prefijos tipo nomic-embed-text
+DEFAULT_DOCUMENT_PREFIX = ""
+DEFAULT_QUERY_PREFIX = ""
 
 
 class EmbeddingsError(RuntimeError):
     """Error controlado al generar embeddings."""
 
+
+class SesionExpiradaError(EmbeddingsError):
+    """El token OAuth de GitHub caducó o fue revocado (HTTP 401)."""
+
+
 @lru_cache(maxsize=1)
 def obtener_modelo_embeddings() -> str:
-    return os.getenv("OLLAMA_EMBEDDINGS_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    return (
+        os.getenv("GITHUB_EMBEDDINGS_MODEL", DEFAULT_MODEL).strip()
+        or DEFAULT_MODEL
+    )
 
 
-@lru_cache(maxsize=1)
-def obtener_embeddings() -> OllamaEmbeddings:
-    base_url = os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
-    return OllamaEmbeddings(
+@lru_cache(maxsize=64)
+def obtener_embeddings(token: str) -> OpenAIEmbeddings:
+    if not token or not token.strip():
+        raise SesionExpiradaError("No hay un token de sesión de GitHub activo.")
+
+    base_url = os.getenv("GITHUB_MODELS_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
+    return OpenAIEmbeddings(
         model=obtener_modelo_embeddings(),
+        api_key=token,
         base_url=base_url,
     )
 
@@ -37,23 +51,32 @@ def _prefijo(variable: str, default: str) -> str:
 
 
 def _error_conexion(exc: Exception) -> EmbeddingsError:
-    base_url = os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL)
+    texto_error = str(exc)
+    if "401" in texto_error or "Unauthorized" in texto_error or "Bad credentials" in texto_error:
+        return SesionExpiradaError(
+            "El token de sesión de GitHub caducó o no tiene permiso 'Models: Read'."
+        )
+
+    base_url = os.getenv("GITHUB_MODELS_BASE_URL", DEFAULT_BASE_URL)
     modelo = obtener_modelo_embeddings()
     return EmbeddingsError(
-        f"No se pudieron generar embeddings con Ollama (modelo '{modelo}' en "
-        f"'{base_url}'). Verifica que Ollama esté corriendo y que el modelo "
-        f"esté descargado con 'ollama pull {modelo}'. Detalle: {exc}"
+        f"No se pudieron generar embeddings con GitHub Models (modelo '{modelo}' en "
+        f"'{base_url}'). Verifica la conexión y los límites de tasa. Detalle: {exc}"
     )
 
 
-def embeber_chunks(textos: list[str], batch_size: int = 32) -> list[list[float]]:
-    """Genera un vector por chunk, en lotes, usando el prefijo de documento."""
+def embeber_chunks(
+    textos: list[str],
+    token: str,
+    batch_size: int = 32,
+) -> list[list[float]]:
+    """Genera un vector por chunk, en lotes, usando el token de sesión del usuario."""
     if not textos:
         return []
 
     prefijo = _prefijo("EMBEDDINGS_DOCUMENT_PREFIX", DEFAULT_DOCUMENT_PREFIX)
     entradas = [f"{prefijo}{texto}" for texto in textos]
-    embeddings = obtener_embeddings()
+    embeddings = obtener_embeddings(token)
     vectores: list[list[float]] = []
 
     try:
@@ -65,17 +88,17 @@ def embeber_chunks(textos: list[str], batch_size: int = 32) -> list[list[float]]
 
     if len(vectores) != len(textos):
         raise EmbeddingsError(
-            f"Ollama devolvió {len(vectores)} vectores para {len(textos)} chunks."
+            f"GitHub Models devolvió {len(vectores)} vectores para {len(textos)} chunks."
         )
 
     return vectores
 
 
-def embeber_consulta(texto: str) -> list[float]:
-    """Genera el vector de una pregunta usando el prefijo de consulta."""
+def embeber_consulta(texto: str, token: str) -> list[float]:
+    """Genera el vector de una pregunta usando el token de sesión del usuario."""
     prefijo = _prefijo("EMBEDDINGS_QUERY_PREFIX", DEFAULT_QUERY_PREFIX)
     try:
-        return obtener_embeddings().embed_query(f"{prefijo}{texto}")
+        return obtener_embeddings(token).embed_query(f"{prefijo}{texto}")
     except Exception as exc:  # noqa: BLE001 - se traduce a un error de dominio
         raise _error_conexion(exc) from exc
 
@@ -84,7 +107,7 @@ def validar_dimension(vector: list[float]) -> int:
     """Devuelve la dimensión real y la compara con EMBEDDINGS_DIM si existe."""
     dimension = len(vector)
     if dimension == 0:
-        raise EmbeddingsError("Ollama devolvió un vector vacío.")
+        raise EmbeddingsError("GitHub Models devolvió un vector vacío.")
 
     esperada = os.getenv("EMBEDDINGS_DIM")
     if esperada is None or not esperada.strip():

@@ -42,8 +42,12 @@ export const chatWebSocket: ChatGateway = {
     socket.onerror = () => {
       if (!closed) observer.onError("No se pudo comunicar con el chat.");
     };
-    socket.onclose = () => {
-      if (!closed) observer.onStatus("disconnected");
+    socket.onclose = (event) => {
+      if (closed) return;
+      if (event.code === 4401) {
+        observer.onError("Tu sesión de GitHub expiró. Vuelve a iniciar sesión.");
+      }
+      observer.onStatus("disconnected");
     };
     return {
       send(content) {

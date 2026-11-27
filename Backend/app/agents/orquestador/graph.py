@@ -178,7 +178,12 @@ def _mermaid_desde_etapas(etapas: str) -> str:
     return "\n".join(lineas)
 
 
-def construir_grafo(llm, checkpointer=None, llm_disenador=None):
+def construir_grafo(
+    llm,
+    checkpointer=None,
+    llm_disenador=None,
+    token: str | None = None,
+):
     escritor = agente_escritor(llm, [])
     disenador = agente_disenador(llm_disenador or llm, [])
 
@@ -255,7 +260,10 @@ def construir_grafo(llm, checkpointer=None, llm_disenador=None):
     def consultor_nodo(estado: OrquestadorEstado):
         print("[AGENTE] Consultor ejecutándose", flush=True)
         pregunta = estado.get("consulta_busqueda") or estado["messages"][-1].content
-        chunks = recuperar_chunks(pregunta, area=estado.get("area"))
+        argumentos_busqueda = {"area": estado.get("area")}
+        if token:
+            argumentos_busqueda["token"] = token
+        chunks = recuperar_chunks(pregunta, **argumentos_busqueda)
         if estado.get("es_proceso") and not _pide_comparacion(estado):
             # En preguntas de proceso, el documento de proceso es la fuente
             # autorizada. Evita que un chunk genérico de otra área se cuele

@@ -20,6 +20,12 @@ const modules = [
     description: "Consulta a knowIA y obtén respuestas con fuentes.",
     tag: "Asistente",
   },
+  {
+    href: "/login",
+    title: "Login",
+    description: "Inicia sesión con tu GitHub App para usar los modelos de Copilot.",
+    tag: "Acceso",
+  },
 ];
 
 export default function Home() {

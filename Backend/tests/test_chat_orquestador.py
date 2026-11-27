@@ -9,14 +9,18 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
-from ollama import ChatResponse, Message as OllamaMessage
 
 from app.agents.orquestador.graph import (
     _limpiar_mermaid, _mermaid_valido, construir_grafo,
 )
 from app.core.config_local import obtener_llm
 from app.main import app
-from app.rag.embeddings import EmbeddingsError
+from app.rag.embeddings import (
+    DEFAULT_BASE_URL,
+    DEFAULT_MODEL,
+    EmbeddingsError,
+    obtener_embeddings,
+)
 from app.rag.generation import (
     FALLBACK, GenerationError, anotar_citas, construir_respuesta,
     extraer_etapas, quitar_referencias,
@@ -48,18 +52,36 @@ def agente(respuesta):
     return Mock(invoke=Mock(return_value={"messages": [AIMessage(content=respuesta)]}))
 
 
-class ConfigOllamaTests(unittest.TestCase):
-    def test_keep_alive_se_envia_como_entero_a_ollama(self):
-        llm = obtener_llm()
-        respuesta = ChatResponse(
-            model=llm.model,
-            message=OllamaMessage(role="assistant", content="Respuesta"),
-            done=True,
+class ConfigCopilotTests(unittest.TestCase):
+    def test_el_token_de_sesion_se_envia_a_copilot(self):
+        llm = obtener_llm("gho_token_de_prueba")
+        config = llm._create_session_config()
+        self.assertEqual(config["github_token"], "gho_token_de_prueba")
+        self.assertEqual(
+            config["model"],
+            os.getenv("COPILOT_CHAT_MODEL", "gpt-4o"),
         )
-        with patch.object(llm._client, "chat", return_value=iter([respuesta])) as chat:
-            self.assertEqual(llm.invoke("Pregunta").content, "Respuesta")
-        self.assertIs(type(chat.call_args.kwargs["keep_alive"]), int)
-        self.assertEqual(chat.call_args.kwargs["keep_alive"], -1)
+
+    def test_embeddings_usan_github_models_sin_ollama(self):
+        from app.rag import embeddings
+
+        embeddings.obtener_embeddings.cache_clear()
+        embeddings.obtener_modelo_embeddings.cache_clear()
+        with patch.dict(
+            os.environ,
+            {
+                "GITHUB_EMBEDDINGS_MODEL": DEFAULT_MODEL,
+                "GITHUB_MODELS_BASE_URL": DEFAULT_BASE_URL,
+            },
+        ), patch("app.rag.embeddings.OpenAIEmbeddings") as crear_embeddings:
+            modelo = obtener_embeddings("gho_token_de_prueba")
+
+        crear_embeddings.assert_called_once_with(
+            model=DEFAULT_MODEL,
+            api_key="gho_token_de_prueba",
+            base_url=DEFAULT_BASE_URL,
+        )
+        self.assertIs(modelo, crear_embeddings.return_value)
 
 
 class ChatOrquestadorTests(unittest.TestCase):
@@ -80,6 +102,7 @@ class ChatOrquestadorTests(unittest.TestCase):
             patch("app.service.metricas_consulta._guardar_registro"),
             patch("app.agents.orquestador.graph.agente_escritor", return_value=self.escritor),
             patch("app.agents.orquestador.graph.agente_disenador", return_value=self.disenador),
+            patch("app.api.chat.token_desde_cookies", return_value="token-de-prueba"),
         ]
         for item in patches:
             item.start()
@@ -535,14 +558,14 @@ flowchart TD
         self.clasificar()
         with patch(
             "app.agents.orquestador.graph.recuperar_chunks",
-            side_effect=[EmbeddingsError("Ollama no disponible"), []],
+            side_effect=[EmbeddingsError("GitHub no disponible"), []],
         ):
             with patch("app.service.Consulta.obtener_grafo", return_value=self.grafo):
                 with TestClient(app) as cliente:
                     with cliente.websocket_connect("/chat/ws") as socket:
                         socket.send_text("Pregunta")
                         respuesta, _ = self.recibir_respuesta(socket)
-                        self.assertEqual(respuesta["message"], "Ollama no disponible")
+                        self.assertEqual(respuesta["message"], "GitHub no disponible")
                         socket.send_text("Otra pregunta")
                         respuesta, _ = self.recibir_respuesta(socket)
                         self.assertEqual(respuesta["content"], FALLBACK)
@@ -662,7 +685,7 @@ flowchart TD
         with patch("app.rag.retrieval.embeber_consulta", return_value=[1.0]):
             with patch("app.rag.retrieval.client.collection_exists", side_effect=RuntimeError("Qdrant")):
                 with self.assertRaises(RetrievalError):
-                    recuperar_chunks("Pregunta", area="ventas")
+                    recuperar_chunks("Pregunta", area="ventas", token="token")
 
     def test_chunker_reconstruye_tablas_partidas_y_conserva_lista_novedades_completa(self):
         texto_spotify = Path(

@@ -9,6 +9,7 @@ from markitdown import MarkItDown
 
 from app.rag.embeddings import (
     EmbeddingsError,
+    SesionExpiradaError,
     embeber_chunks,
     nombre_coleccion,
     obtener_modelo_embeddings,
@@ -38,7 +39,7 @@ def _limpiar_area(areas: str) -> str:
         ) from exc
 
 
-def almacenar_Docs(file: UploadFile, areas: str) -> dict:
+def almacenar_Docs(file: UploadFile, areas: str, token: str) -> dict:
     filename = os.path.basename(file.filename or "archivo_sin_nombre")
     nombre_base, ext = os.path.splitext(filename)
     ext = ext.lower()
@@ -79,7 +80,12 @@ def almacenar_Docs(file: UploadFile, areas: str) -> dict:
         )
 
     try:
-        vectores = embeber_chunks(chunks)
+        vectores = embeber_chunks(chunks, token)
+    except SesionExpiradaError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from exc
     except EmbeddingsError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -89,7 +95,7 @@ def almacenar_Docs(file: UploadFile, areas: str) -> dict:
     if not vectores:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Ollama no devolvió vectores para los chunks del documento.",
+            detail="GitHub Models no devolvió vectores para los chunks del documento.",
         )
 
     try:
