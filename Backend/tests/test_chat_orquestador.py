@@ -13,7 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from app.agents.orquestador.graph import (
     _limpiar_mermaid, _mermaid_valido, construir_grafo,
 )
-from app.core.config_local import obtener_llm
+from app.core.config_local import LLMSinSesionError, obtener_llm
 from app.main import app
 from app.rag.embeddings import (
     DEFAULT_BASE_URL,
@@ -52,17 +52,33 @@ def agente(respuesta):
     return Mock(invoke=Mock(return_value={"messages": [AIMessage(content=respuesta)]}))
 
 
-class ConfigCopilotTests(unittest.TestCase):
-    def test_el_token_de_sesion_se_envia_a_copilot(self):
-        llm = obtener_llm("gho_token_de_prueba")
-        config = llm._create_session_config()
-        self.assertEqual(config["github_token"], "gho_token_de_prueba")
-        self.assertEqual(
-            config["model"],
-            os.getenv("COPILOT_CHAT_MODEL", "gpt-4o"),
-        )
+class ConfigLLMTests(unittest.TestCase):
+    def test_llm_usa_copilot_con_token_de_sesion(self):
+        with patch.dict(
+            os.environ,
+            {
+                "COPILOT_CHAT_MODEL": "gpt-4o",
+                "COPILOT_API_BASE": "https://api.githubcopilot.com",
+                "LLM_STREAMING": "false",
+            },
+        ), patch(
+            "app.core.config_local.token_copilot",
+            return_value=("tid_copilot", "https://api.githubcopilot.com"),
+        ) as canjear:
+            llm = obtener_llm("gho_token_de_prueba")
+            llm._refrescar_token()
 
-    def test_embeddings_usan_github_models_sin_ollama(self):
+        canjear.assert_called_with("gho_token_de_prueba")
+        self.assertEqual(llm.model_name, "gpt-4o")
+        self.assertEqual(llm.openai_api_base, "https://api.githubcopilot.com")
+        self.assertEqual(llm.root_client.api_key, "tid_copilot")
+        self.assertFalse(llm.streaming)
+
+    def test_llm_sin_token_no_se_construye(self):
+        with self.assertRaises(LLMSinSesionError):
+            obtener_llm(None)
+
+    def test_embeddings_usan_ollama_local(self):
         from app.rag import embeddings
 
         embeddings.obtener_embeddings.cache_clear()
@@ -70,15 +86,14 @@ class ConfigCopilotTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "GITHUB_EMBEDDINGS_MODEL": DEFAULT_MODEL,
-                "GITHUB_MODELS_BASE_URL": DEFAULT_BASE_URL,
+                "OLLAMA_EMBEDDINGS_MODEL": DEFAULT_MODEL,
+                "OLLAMA_BASE_URL": DEFAULT_BASE_URL,
             },
-        ), patch("app.rag.embeddings.OpenAIEmbeddings") as crear_embeddings:
-            modelo = obtener_embeddings("gho_token_de_prueba")
+        ), patch("app.rag.embeddings.OllamaEmbeddings") as crear_embeddings:
+            modelo = obtener_embeddings()
 
         crear_embeddings.assert_called_once_with(
             model=DEFAULT_MODEL,
-            api_key="gho_token_de_prueba",
             base_url=DEFAULT_BASE_URL,
         )
         self.assertIs(modelo, crear_embeddings.return_value)

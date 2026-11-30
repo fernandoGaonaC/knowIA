@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.api.auth import token_desde_cookies
+from app.core.config_local import LLMError
 from app.rag.embeddings import EmbeddingsError
 from app.rag.generation import GenerationError, RespuestaRAG
 from app.service.Consulta import consultar_stream
@@ -121,7 +122,12 @@ async def websocket_endpoint(websocket: WebSocket):
                         print("[RESPUESTA] Enviada por WebSocket", flush=True)
                     else:
                         await websocket.send_json(evento)
-            except (EmbeddingsError, RetrievalError, GenerationError) as exc:
+            except (
+                EmbeddingsError,
+                RetrievalError,
+                GenerationError,
+                LLMError,
+            ) as exc:
                 await websocket.send_json(
                     {"type": "error", "message": str(exc)}
                 )

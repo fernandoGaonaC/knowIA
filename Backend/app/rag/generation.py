@@ -355,7 +355,7 @@ def generar_respuesta(
         contenido = getattr(respuesta_llm, "content", respuesta_llm)
     except Exception as exc:  # noqa: BLE001 - dependencia externa
         raise GenerationError(
-            f"No se pudo generar la respuesta con Copilot: {exc}"
+            f"No se pudo generar la respuesta con GitHub Models: {exc}"
         ) from exc
 
     return construir_respuesta(str(contenido), chunks)

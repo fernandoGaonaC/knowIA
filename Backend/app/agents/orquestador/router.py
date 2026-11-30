@@ -77,7 +77,10 @@ Directrices = {
 
 
 def clasificador(llm):
-    llm_estructurado = llm.with_structured_output(TipoRespuesta)
+    llm_estructurado = llm.with_structured_output(
+        TipoRespuesta,
+        method="function_calling",
+    )
 
     @medir_nodo("clasificador")
     def clasificar_nodo(estado: OrquestadorEstado):
