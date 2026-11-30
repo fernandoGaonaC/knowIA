@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { conectarChat } from "@/src/composition";
 import type { ChatConnection, ChatStatus, Message } from "@/src/domain/chat";
 import { ChatMessageContent } from "./chat-message-content";
+import { ElapsedTime } from "./elapsed-time";
 
 const suggestions = [
   { title: "Resume un documento", prompt: "Resume los puntos principales de los documentos que cargué." },
@@ -12,7 +14,10 @@ const suggestions = [
   { title: "Compara fuentes", prompt: "¿Qué documentos hablan de...? Compara lo que dicen." },
 ];
 
+const CLIENT_TIMEOUT_MS = 120_000;
+
 export function ChatView() {
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -21,6 +26,7 @@ export function ChatView() {
   const [status, setStatus] = useState<ChatStatus>("connecting");
   const [error, setError] = useState("");
   const [waiting, setWaiting] = useState(false);
+  const [progress, setProgress] = useState("");
   const [session, setSession] = useState(0);
 
   useEffect(() => {
@@ -33,6 +39,7 @@ export function ChatView() {
           onMessage(reply) {
             if (!active) return;
             setWaiting(false);
+            setProgress("");
             setMessages((previous) => [
               ...previous,
               {
@@ -46,11 +53,24 @@ export function ChatView() {
           onStatus(value) {
             if (!active) return;
             setStatus(value);
-            if (value === "disconnected") setWaiting(false);
+            if (value === "disconnected") {
+              setWaiting(false);
+              setProgress("");
+            }
+          },
+          onProgress(message) {
+            if (!active) return;
+            setProgress(message);
+          },
+          onAuthRequired() {
+            if (!active) return;
+            active = false;
+            router.replace("/login");
           },
           onError(message) {
             if (!active) return;
             setWaiting(false);
+            setProgress("");
             setError(message);
           },
         });
@@ -65,7 +85,7 @@ export function ChatView() {
       connection?.close();
       connectionRef.current = null;
     };
-  }, [session]);
+  }, [session, router]);
 
   useEffect(() => {
     const conversation = conversationRef.current;
@@ -74,12 +94,48 @@ export function ChatView() {
     }
   }, [messages, waiting]);
 
+  useEffect(() => {
+    if (!waiting) return;
+    const timeout = window.setTimeout(() => {
+      setWaiting(false);
+      setProgress("");
+      setError("La consulta tardó demasiado. Intenta de nuevo.");
+      connectionRef.current?.close();
+      connectionRef.current = null;
+      setStatus("connecting");
+      setSession((previous) => previous + 1);
+    }, CLIENT_TIMEOUT_MS);
+    return () => window.clearTimeout(timeout);
+  }, [waiting]);
+
+  function cancelWaiting() {
+    if (!waiting) return;
+    setWaiting(false);
+    setProgress("");
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: "Consulta cancelada.",
+      },
+    ]);
+    // Cerrar el socket descarta la consulta en vuelo; si se mantuviera abierto,
+    // el siguiente mensaje esperaría en cola a que termine la consulta actual.
+    connectionRef.current?.close();
+    connectionRef.current = null;
+    setStatus("connecting");
+    setSession((previous) => previous + 1);
+  }
+
   function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = draft.trim();
     if (!content || waiting) return;
     setError("");
     setWaiting(true);
+    // Prepara el renderizador Markdown mientras el backend responde.
+    void import("./chat-markdown");
     try {
       if (!connectionRef.current) throw new Error("El chat no está conectado.");
       connectionRef.current.send(content);
@@ -101,6 +157,7 @@ export function ChatView() {
     setDraft("");
     setError("");
     setWaiting(false);
+    setProgress("");
     connectionRef.current?.close();
     connectionRef.current = null;
     setStatus("connecting");
@@ -147,12 +204,6 @@ export function ChatView() {
             >
               Mis documentos
             </Link>
-            <Link
-              href="/colaboradores"
-              className="block rounded-lg px-3 py-2.5 text-brand-200 transition-colors hover:bg-white/5 hover:text-white"
-            >
-              Colaboradores
-            </Link>
           </nav>
         </div>
 
@@ -166,20 +217,25 @@ export function ChatView() {
 
       <section aria-labelledby="chat-title" className="flex min-w-0 flex-1 flex-col bg-canvas">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line bg-surface px-4 py-4 sm:px-8">
-          <div>
+          <div className="min-w-0">
             <h1 id="chat-title" className="font-semibold text-brand-950">Chat con knowIA</h1>
-            <p role="status" className="mt-1 flex items-center gap-1.5 text-xs text-ink-subtle">
+            <p role="status" className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-ink-subtle">
               <span
                 aria-hidden="true"
                 className={`size-1.5 rounded-full ${status === "connected" ? "bg-success" : status === "connecting" ? "bg-warning" : "bg-danger"}`}
               />
-              {waiting
-                ? "Buscando en los documentos..."
-                : status === "connected"
-                  ? "Conectado"
-                  : status === "connecting"
-                    ? "Conectando..."
-                    : "Desconectado"}
+              {waiting ? (
+                <>
+                  <span className="min-w-0 truncate">{progress || "Analizando consulta..."}</span>
+                  <ElapsedTime />
+                </>
+              ) : status === "connected" ? (
+                "Conectado"
+              ) : status === "connecting" ? (
+                "Conectando..."
+              ) : (
+                "Desconectado"
+              )}
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -188,9 +244,6 @@ export function ChatView() {
             </span>
             <Link href="/documentos" className="text-xs text-ink-muted hover:text-brand-800 hover:underline md:hidden">
               Documentos
-            </Link>
-            <Link href="/colaboradores" className="text-xs text-ink-muted hover:text-brand-800 hover:underline md:hidden">
-              Registro
             </Link>
             <button
               type="button"
@@ -284,13 +337,16 @@ export function ChatView() {
                 </div>
               ))}
               {waiting && (
-                <div className="flex gap-3" role="status">
+                <div className="flex gap-3">
                   <div aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-brand-100 bg-brand-50 text-xs font-semibold text-brand-700">
                     IA
                   </div>
                   <div className="rounded-2xl border border-line bg-surface px-4 py-3 shadow-card">
                     <p className="mb-1 text-xs font-medium text-ink-subtle">knowIA · Documentos</p>
-                    <p className="text-sm leading-7 text-ink-muted">Buscando en los documentos...</p>
+                    <p className="text-sm leading-7 text-ink-muted">
+                      {progress || "Buscando en los documentos..."}
+                      <ElapsedTime className="ml-1 text-xs text-ink-subtle" />
+                    </p>
                   </div>
                 </div>
               )}
@@ -304,6 +360,7 @@ export function ChatView() {
             <button type="button" onClick={() => {
               setError("");
               setWaiting(false);
+              setProgress("");
               setStatus("connecting");
               setSession((previous) => previous + 1);
             }} className="mx-auto mb-3 block rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink-muted transition-colors hover:border-brand-300 hover:text-brand-800">
@@ -329,11 +386,25 @@ export function ChatView() {
               aria-describedby="chat-help"
               className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-6 text-ink outline-none placeholder:text-ink-subtle/70"
             />
-            <button type="submit" disabled={!draft.trim() || status !== "connected" || waiting} aria-label="Enviar mensaje" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-700 text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-40">
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 19V5m-6 6 6-6 6 6" />
-              </svg>
-            </button>
+            {waiting ? (
+              <button
+                type="button"
+                onClick={cancelWaiting}
+                aria-label="Cancelar consulta"
+                title="Cancelar consulta"
+                className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-700 text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+              >
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24">
+                  <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
+                </svg>
+              </button>
+            ) : (
+              <button type="submit" disabled={!draft.trim() || status !== "connected"} aria-label="Enviar mensaje" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-700 text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-not-allowed disabled:opacity-40">
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 19V5m-6 6 6-6 6 6" />
+                </svg>
+              </button>
+            )}
           </form>
           <p id="chat-help" className="mx-auto mt-3 max-w-3xl text-center text-xs leading-5 text-ink-subtle">
             Las respuestas se basan en los documentos que subiste. Si la información no está en ellos, knowIA no la inventa. Enter para enviar · Shift + Enter para un salto de línea.

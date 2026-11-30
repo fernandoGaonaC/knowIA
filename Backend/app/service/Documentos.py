@@ -1,30 +1,23 @@
-import hashlib
 import os
 import tempfile
-import uuid
 from pathlib import Path
 from shutil import copyfileobj
+
 from fastapi import HTTPException, UploadFile, status
 from markitdown import MarkItDown
 
-from app.rag.embeddings import (
-    EmbeddingsError,
-    SesionExpiradaError,
-    embeber_chunks,
-    nombre_coleccion,
-    obtener_modelo_embeddings,
-    validar_dimension,
-)
+from app.core.settings import get_settings
 from app.rag.nombres import normalizar_area, nombre_archivo_seguro
-from app.rag.retrieval import _colecciones_compatibles
-from app.service.chunker import cortadorDocumento
-from app.service.vector_store import (
-    agregar_vectores,
-    crear_coleccion,
-    eliminar_chunks_sobrantes,
+from app.service.ingestion import (
+    IngestionConflictError,
+    IngestionError,
+    IngestionUnavailableError,
+    IngestionValidationError,
+    documento_id_para,
+    ingerir_texto_markdown,
 )
 
-DIRECTORIO_RAG = Path("./documentos")
+DIRECTORIO_RAG = get_settings().documentos_dir
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
 parser = MarkItDown()
 
@@ -56,7 +49,7 @@ def almacenar_Docs(file: UploadFile, areas: str, token: str) -> dict:
     area = _limpiar_area(areas)
     # Identidad estable por área + nombre: re-subir el mismo archivo reemplaza
     # su contenido y permite borrar chunks viejos.
-    documento_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{area}:{filename}"))
+    documento_id = documento_id_para(area, filename)
 
     area_directorio = DIRECTORIO_RAG / area
     area_directorio.mkdir(parents=True, exist_ok=True)
@@ -66,97 +59,42 @@ def almacenar_Docs(file: UploadFile, areas: str, token: str) -> dict:
     resultado_conversion = convertir_a_markdown(file, file_path_md, ext)
     texto_completo = resultado_conversion["texto_contenido"]
 
-    if not texto_completo.strip():
+    try:
+        # Mismo pipeline que usa la inicialización automática al arrancar.
+        resultado = ingerir_texto_markdown(
+            texto_completo,
+            area=area,
+            fuente=filename,
+            documento_id=documento_id,
+            token=token,
+        )
+    except IngestionValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="El documento no contiene texto extraíble.",
-        )
-
-    chunks = [chunk for chunk in cortadorDocumento(texto_completo) if chunk.strip()]
-    if not chunks:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No se generaron fragmentos de texto para indexar.",
-        )
-
-    try:
-        vectores = embeber_chunks(chunks, token)
-    except SesionExpiradaError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(exc),
         ) from exc
-    except EmbeddingsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-
-    if not vectores:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="GitHub Models no devolvió vectores para los chunks del documento.",
-        )
-
-    try:
-        dimension = validar_dimension(vectores[0])
-    except EmbeddingsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(exc),
-        ) from exc
-
-    coleccion = nombre_coleccion(area, dimension)
-    try:
-        crear_coleccion(coleccion, dimension)
-    except RuntimeError as exc:
+    except IngestionConflictError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc
-    except Exception as exc:  # noqa: BLE001 - dependencia externa
+    except IngestionUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"No se pudo preparar la colección en Qdrant: {exc}",
+            detail=str(exc),
         ) from exc
-
-    hash_documento = hashlib.sha256(texto_completo.encode("utf-8")).hexdigest()
-    modelo = obtener_modelo_embeddings()
-
-    ids = [
-        str(uuid.uuid5(uuid.NAMESPACE_URL, f"{documento_id}:{indice}"))
-        for indice in range(len(chunks))
-    ]
-    payloads = [
-        {
-            "documento_id": documento_id,
-            "area_id": area,
-            "fuente": filename,
-            "chunk_index": indice,
-            "texto": chunk,
-            "hash": hash_documento,
-            "embedding_model": modelo,
-            "embedding_dim": dimension,
-        }
-        for indice, chunk in enumerate(chunks)
-    ]
-
-    try:
-        agregar_vectores(coleccion, vectores, payloads, ids=ids)
-        eliminar_chunks_sobrantes(coleccion, documento_id, len(chunks))
-        _colecciones_compatibles.cache_clear()
-    except Exception as exc:  # noqa: BLE001 - dependencia externa
+    except IngestionError as exc:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"No se pudieron guardar los vectores en Qdrant: {exc}",
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
         ) from exc
 
     return {
-        "documento_id": documento_id,
-        "coleccion": coleccion,
-        "chunks": len(chunks),
-        "embedding_model": modelo,
-        "embedding_dim": dimension,
+        "documento_id": resultado.documento_id,
+        "coleccion": resultado.coleccion,
+        "chunks": resultado.chunks,
+        "embedding_model": resultado.embedding_model,
+        "embedding_dim": resultado.embedding_dim,
     }
 
 

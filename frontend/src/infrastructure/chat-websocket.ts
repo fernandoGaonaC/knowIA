@@ -35,6 +35,8 @@ export const chatWebSocket: ChatGateway = {
           content: parsed.content,
           sources: parsed.sources ?? [],
         });
+      } else if (parsed.type === "status") {
+        observer.onProgress?.(parsed.message);
       } else if (parsed.type === "error") {
         observer.onError(parsed.message);
       }
@@ -45,6 +47,7 @@ export const chatWebSocket: ChatGateway = {
     socket.onclose = (event) => {
       if (closed) return;
       if (event.code === 4401) {
+        observer.onAuthRequired?.();
         observer.onError("Tu sesión de GitHub expiró. Vuelve a iniciar sesión.");
       }
       observer.onStatus("disconnected");

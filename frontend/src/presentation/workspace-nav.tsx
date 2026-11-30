@@ -30,12 +30,7 @@ export function WorkspaceNav() {
       >
         Documentos
       </Link>
-      <Link
-        href="/colaboradores"
-        className="rounded-lg px-3 py-2 text-ink-muted transition-colors hover:bg-brand-50 hover:text-brand-800"
-      >
-        Colaboradores
-      </Link>
+      
     </nav>
   );
 }

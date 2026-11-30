@@ -6,8 +6,9 @@ export async function request(path: string, options: RequestInit): Promise<unkno
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      credentials: "include",
       ...options,
+      // Garantiza que la cookie HttpOnly de GitHub viaje en todas las peticiones.
+      credentials: "include",
     });
   } catch {
     throw new Error("No se pudo conectar con el servidor.");

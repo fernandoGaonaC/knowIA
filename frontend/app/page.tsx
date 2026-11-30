@@ -3,12 +3,6 @@ import { WorkspaceNav } from "@/src/presentation/workspace-nav";
 
 const modules = [
   {
-    href: "/colaboradores",
-    title: "Colaboradores",
-    description: "Registra y administra a las personas de tu organización.",
-    tag: "Equipo",
-  },
-  {
     href: "/documentos",
     title: "Documentos",
     description: "Carga y organiza la base de conocimiento de la empresa.",

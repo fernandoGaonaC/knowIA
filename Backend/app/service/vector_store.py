@@ -1,8 +1,5 @@
-import os
 import uuid
-from pathlib import Path
 
-from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
     Distance,
@@ -14,12 +11,13 @@ from qdrant_client.models import (
     VectorParams,
 )
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+from app.core.settings import get_settings
 
-QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+_settings = get_settings()
 client = QdrantClient(
-    QDRANT_URL,
-    timeout=float(os.getenv("QDRANT_TIMEOUT", "10")),
+    url=_settings.qdrant_url,
+    api_key=_settings.qdrant_api_key,
+    timeout=_settings.qdrant_timeout,
 )
 
 

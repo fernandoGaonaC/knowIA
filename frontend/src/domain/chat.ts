@@ -24,6 +24,8 @@ export type ChatObserver = {
   onMessage(reply: ChatReply): void;
   onStatus(status: ChatStatus): void;
   onError(message: string): void;
+  onProgress?(message: string): void;
+  onAuthRequired?(): void;
 };
 
 export interface ChatConnection {
