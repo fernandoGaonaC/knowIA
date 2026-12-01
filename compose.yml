@@ -8,5 +8,30 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     restart: always
+
+  modelo:
+    image: ollama/ollama:latest
+    container_name: ollama_embeddings
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: always
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: ollama_init
+    depends_on:
+      - modelo
+    environment:
+      OLLAMA_HOST: http://modelo:11434
+    entrypoint: >
+      /bin/sh -c "
+      until ollama list > /dev/null 2>&1; do sleep 2; done;
+      ollama pull nomic-embed-text
+      "
+    restart: "no"
+
 volumes:
   qdrant_data:
+  ollama_data:
