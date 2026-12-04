@@ -1,12 +1,5 @@
-"""Configuración central del backend basada en pydantic-settings.
-
-Las variables se leen del entorno y, si no existen, del archivo ``.env``
-ubicado en la raíz de ``Backend/``.
-"""
-
 from functools import lru_cache
 from pathlib import Path
-
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

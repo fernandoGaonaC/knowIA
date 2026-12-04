@@ -1,12 +1,4 @@
-"""Generación de respuestas de chat con el SDK oficial de GitHub Copilot.
-
-Cada petición crea su propio ``CopilotClient`` y su propia sesión, aislados
-por usuario. La recuperación documental sigue siendo la misma: embeddings
-locales con Ollama y búsqueda en Qdrant mediante ``app.rag.retrieval``.
-"""
-
 from __future__ import annotations
-
 import hashlib
 import logging
 import os

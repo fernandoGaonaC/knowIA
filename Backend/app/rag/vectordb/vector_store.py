@@ -1,5 +1,4 @@
 import uuid
-
 from app.core.settings import get_settings
 from app.rag.embeddings.embedder import obtener_modelo_embeddings
 from app.rag.vectordb.qdrant_rest import QdrantRestClient

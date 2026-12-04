@@ -1,12 +1,4 @@
-"""Plantillas de prompt y formateo de contexto del pipeline RAG.
-
-Se separan de la generación (``app.rag.llm.llm_client``) para poder cambiar
-instrucciones o formato del contexto sin tocar la lógica de citas ni el cliente
-del LLM.
-"""
-
 from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - solo para tipado

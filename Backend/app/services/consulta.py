@@ -5,9 +5,7 @@ from functools import lru_cache
 from time import perf_counter
 from uuid import uuid4
 from weakref import WeakKeyDictionary, WeakValueDictionary
-
 from langchain_core.messages import HumanMessage
-
 from app.agents.orquestador.graph import construir_grafo
 from app.agents.orquestador.state import OrquestadorEstado
 from app.core.config_local import obtener_llm, obtener_llm_disenador
@@ -20,6 +18,7 @@ from app.rag.llm.llm_client import (
     quitar_referencias,
 )
 from app.services.metricas_consulta import RegistroConsulta, activar_registro
+
 
 _bloqueos = WeakKeyDictionary()
 

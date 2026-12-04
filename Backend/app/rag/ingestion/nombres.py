@@ -1,8 +1,5 @@
-"""Utilidades para normalizar áreas y nombres de archivo."""
-
 import re
 import unicodedata
-
 
 def normalizar_ascii(texto: str) -> str:
     return (

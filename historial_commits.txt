@@ -1,0 +1,4 @@
+Fecha: 2026-12-04 09:01:34 -0500 | Autor: Edison Fernando Gaona Cupa | Hash: c46b490 | Mensaje: Merge pull request #2 from fernandoGaonaC/feature/migracion
+Fecha: 2026-12-04 09:01:34 -0500 | Autor: Edison Fernando Gaona Cupa | Hash: c46b490 | Mensaje: Merge pull request #2 from fernandoGaonaC/feature/migracion
+Fecha: 2026-12-04 09:01:34 -0500 | Autor: Edison Fernando Gaona Cupa | Hash: c46b490 | Mensaje: Merge pull request #2 from fernandoGaonaC/feature/migracion
+Fecha: 2026-12-04 09:01:34 -0500 | Autor: Edison Fernando Gaona Cupa | Hash: c46b490 | Mensaje: Merge pull request #2 from fernandoGaonaC/feature/migracion

@@ -1,18 +1,8 @@
-"""Generación de embeddings locales con Ollama.
-
-Los embeddings son locales para no invalidar los vectores ya indexados en
-Qdrant con ``nomic-embed-text`` (768 dimensiones). Los nombres de colección
-viven en ``app.rag.vectordb.vector_store``: este módulo solo genera vectores.
-"""
-
 from __future__ import annotations
-
 import os
 from functools import lru_cache
-
 from dotenv import load_dotenv
 from langchain_ollama import OllamaEmbeddings
-
 from app.core.config import BASE_DIR, obtener_config_rag
 
 load_dotenv(BASE_DIR / ".env")
@@ -23,7 +13,6 @@ DEFAULT_MODEL = _config.embeddings.model
 DEFAULT_BASE_URL = _config.embeddings.base_url
 DEFAULT_DOCUMENT_PREFIX = _config.embeddings.document_prefix
 DEFAULT_QUERY_PREFIX = _config.embeddings.query_prefix
-
 
 class EmbeddingsError(RuntimeError):
     """Error controlado al generar embeddings."""
@@ -46,11 +35,9 @@ def obtener_embeddings() -> OllamaEmbeddings:
         base_url=base_url,
     )
 
-
 def _prefijo(variable: str, default: str) -> str:
     valor = os.getenv(variable)
     return default if valor is None else valor
-
 
 def _error_conexion(exc: Exception) -> EmbeddingsError:
     base_url = os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL)
@@ -60,7 +47,6 @@ def _error_conexion(exc: Exception) -> EmbeddingsError:
         f"'{base_url}'). Verifica que Ollama esté corriendo y que el modelo "
         f"esté descargado con 'ollama pull {modelo}'. Detalle: {exc}"
     )
-
 
 def embeber_chunks(
     textos: list[str],

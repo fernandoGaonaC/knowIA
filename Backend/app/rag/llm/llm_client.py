@@ -1,7 +1,6 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
-
 from app.core.config_local import obtener_llm
 from app.rag.prompts.prompt_templates import FALLBACK, construir_prompt
 from app.rag.retrieval.retriever import ChunkRecuperado

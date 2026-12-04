@@ -1,19 +1,6 @@
-"""Cliente HTTP mínimo para Qdrant.
-
-El proyecto solo necesita operaciones REST básicas sobre Qdrant, pero
-``qdrant-client`` importa ``grpcio`` de forma obligatoria y su binario nativo
-(``cygrpc``) no está firmado. En Windows con Smart App Control activo ese
-binario se bloquea y el import tumba el arranque de la API.
-
-Este módulo replica la superficie que usa el proyecto (síncrona y asíncrona)
-hablando directamente con la API REST de Qdrant, sin dependencias nativas.
-"""
-
 from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
-
 import httpx
 
 

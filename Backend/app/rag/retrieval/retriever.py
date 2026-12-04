@@ -1,9 +1,7 @@
-
 import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
-
 from app.core.config import obtener_config_rag
 from app.rag.embeddings.embedder import (
     SesionExpiradaError,

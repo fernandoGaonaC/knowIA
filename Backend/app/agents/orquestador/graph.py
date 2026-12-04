@@ -1,12 +1,11 @@
 import re
-
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import StateGraph, START, END
-
 from app.agents.escritor.agent import fabricar_agente as agente_escritor
 from app.agents.Diseñador.agent import fabricar_agente_disenador as agente_disenador
+from loguru import logger
 from app.agents.orquestador.router import (
     clasificador,
     decidir_ruta_post_clasificador,
@@ -26,7 +25,6 @@ from app.rag.llm.llm_client import (
 from app.rag.prompts.prompt_templates import construir_prompt, formatear_contexto
 from app.rag.retrieval.retriever import recuperar_chunks
 from app.services.metricas_consulta import medir_nodo
-
 
 TIPOS_MERMAID = (
     "flowchart",
@@ -257,7 +255,8 @@ def construir_grafo(
 
     @medir_nodo("consultor")
     def consultor_nodo(estado: OrquestadorEstado):
-        print("[AGENTE] Consultor ejecutándose", flush=True)
+        logger.bind(agente="consultor").log("AGENTE","Ejecutándose")
+
         pregunta = estado.get("consulta_busqueda") or estado["messages"][-1].content
         argumentos_busqueda = {"area": estado.get("area")}
         if token:
@@ -287,7 +286,7 @@ def construir_grafo(
 
     @medir_nodo("escritor")
     def escritor_nodo(estado: OrquestadorEstado):
-        print("[AGENTE] Escritor ejecutándose", flush=True)
+        logger.bind(agente="escritor").log("AGENTE", "Ejecutándose")
         # El escritor trabaja sobre los chunks reales, nunca sobre la paráfrasis
         # de otro agente. Sin chunks (ruta de historial) usa el contexto previo.
         contenido = formatear_contexto(estado.get("chunks", []))
@@ -326,7 +325,7 @@ def construir_grafo(
 
     @medir_nodo("disenador")
     def disenador_nodo(estado: OrquestadorEstado):
-        print("[AGENTE] Diseñador ejecutándose", flush=True)
+        logger.bind(agente="disenador").log("AGENTE", "Ejecutándose")
         texto = quitar_referencias(estado.get("resultado_escritor", ""))
         texto = re.sub(r"\s*\[\d+\]", "", texto)
         if not texto or es_fallback(texto):
@@ -336,10 +335,7 @@ def construir_grafo(
                 extraer_etapas(estado.get("chunks", []))
             )
             if codigo:
-                print(
-                    "[AGENTE] Diagrama de proceso generado sin LLM",
-                    flush=True,
-                )
+                logger.bind(agente="disenador").log("AGENTE", "[AGENTE] Diagrama de proceso generado sin LLM")
                 return {"resultado_diseñador": f"```mermaid\n{codigo}\n```"}
         resultado = disenador.invoke({
             "messages": [{
@@ -350,7 +346,7 @@ def construir_grafo(
         diagrama = resultado["structured_response"]
         codigo = _limpiar_mermaid(diagrama.codigo_mermaid or "")
         if not _mermaid_valido(codigo):
-            print("[AGENTE] Diagrama descartado: Mermaid inválido o con nodos internos", flush=True)
+            logger.bind(agente="disenador").log("AGENTE", "[AGENTE] Diagrama descartado: Mermaid inválido o con nodos internos")
             return {"resultado_diseñador": ""}
         return {"resultado_diseñador": f"```mermaid\n{codigo}\n```"}
 

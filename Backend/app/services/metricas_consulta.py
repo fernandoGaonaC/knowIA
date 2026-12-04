@@ -14,7 +14,7 @@ from statistics import mean
 from threading import Lock
 from time import perf_counter
 from uuid import uuid4
-
+from loguru import logger
 
 ARCHIVO_METRICAS = Path(__file__).resolve().parents[2] / "logs" / "tiempos_consultas.jsonl"
 ARCHIVO_METRICAS.parent.mkdir(parents=True, exist_ok=True)
@@ -68,11 +68,14 @@ class RegistroConsulta:
                         self.datos[clave] = resultado[clave]
                 if "chunks" in resultado:
                     self.datos["chunks"] = len(resultado["chunks"])
-        print(
-            f"[TIEMPO] consulta={self.datos['consulta_id']} "
-            f"nodo={nombre} duracion_ms={nodo['duracion_ms']:.3f} estado={estado}",
-            flush=True,
-        )
+
+                logger.bind(agente="tiempo").info(
+            "{} {} duracion_ms={:.3f}",
+            nombre,
+            estado.upper(),
+            nodo["duracion_ms"],
+        )    
+               
 
     def finalizar(self, error: BaseException | None = None):
         with self.bloqueo:
@@ -90,13 +93,15 @@ class RegistroConsulta:
         try:
             _guardar_registro(datos)
         except Exception:
-            print("[TIEMPO] No se pudieron guardar las métricas.", flush=True)
-        print(
-            f"[TIEMPO] consulta={datos['consulta_id']} estado={datos['estado']} "
-            f"total_ms={datos['total_ms']:.3f} "
-            f"espera_sesion_ms={datos['espera_sesion_ms']:.3f}",
-            flush=True,
-        )
+            logger.bind(agente="tiempo").exception("No se pudieron guardar las métricas de la consulta.")
+        logger.bind(agente="tiempo").info(
+        "consulta={} estado={} total_ms={:.3f} espera_sesion_ms={:.3f}",
+        datos["consulta_id"],
+        datos["estado"],
+         datos["total_ms"],
+        datos["espera_sesion_ms"],
+)
+
 
 
 @contextmanager

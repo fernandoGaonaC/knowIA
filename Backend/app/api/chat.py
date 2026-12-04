@@ -1,11 +1,9 @@
 import json
-import logging
+
 import re
 from uuid import uuid4
-
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, field_validator
-
 from app.api.auth import token_desde_cookies
 from app.core.config_local import LLMError, LLMSinSesionError
 from app.rag.embeddings.embedder import EmbeddingsError
@@ -13,8 +11,7 @@ from app.rag.llm.llm_client import GenerationError, RespuestaRAG
 from app.services.chat_copilot import consultar_copilot
 from app.services.consulta import consultar_stream
 from app.rag.retrieval.retriever import RetrievalError
-
-logger = logging.getLogger(__name__)
+from loguru import logger  
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 MAX_PREGUNTA = 4000
@@ -189,7 +186,8 @@ async def websocket_endpoint(websocket: WebSocket):
                                 "sources": _serializar_fuentes(evento),
                             }
                         )
-                        print("[RESPUESTA] Enviada por WebSocket", flush=True)
+                        logger.bind(agente="respuesta").info("Consulta procesada con éxito")
+                        
                     else:
                         await websocket.send_json(evento)
             except (

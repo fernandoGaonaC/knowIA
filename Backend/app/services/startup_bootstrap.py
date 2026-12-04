@@ -1,13 +1,4 @@
-"""Servicio coordinador de inicialización del almacén vectorial.
-
-Valida Qdrant y, si la base está vacía y hay documentos locales, dispara el
-pipeline de ingesta existente antes de que FastAPI empiece a recibir tráfico.
-La lógica de arranque no conoce los detalles de chunking/embeddings/Qdrant:
-depende de dos contratos (checker y pipeline) que se inyectan.
-"""
-
 from __future__ import annotations
-
 import asyncio
 import logging
 import time
@@ -58,7 +49,6 @@ class AsyncQdrantCollectionChecker:
 
 class StartupBootstrapService:
     """Coordina la validación e inicialización del RAG al arrancar.
-
     Regla de disparo:
     * Hay archivos ``.md`` locales y Qdrant no tiene colecciones -> ingesta.
     * Ya hay colecciones o no hay archivos -> se omite y se registra el motivo.

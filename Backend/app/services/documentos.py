@@ -2,10 +2,8 @@ import os
 import tempfile
 from pathlib import Path
 from shutil import copyfileobj
-
 from fastapi import HTTPException, UploadFile, status
 from markitdown import MarkItDown
-
 from app.core.settings import get_settings
 from app.rag.ingestion.nombres import normalizar_area, nombre_archivo_seguro
 from app.rag.ingestion.loader import (
