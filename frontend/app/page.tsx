@@ -3,12 +3,6 @@ import { WorkspaceNav } from "@/src/presentation/workspace-nav";
 
 const modules = [
   {
-    href: "/colaboradores",
-    title: "Colaboradores",
-    description: "Registra y administra a las personas de tu organización.",
-    tag: "Equipo",
-  },
-  {
     href: "/documentos",
     title: "Documentos",
     description: "Carga y organiza la base de conocimiento de la empresa.",
@@ -19,6 +13,12 @@ const modules = [
     title: "Chat",
     description: "Consulta a knowIA y obtén respuestas con fuentes.",
     tag: "Asistente",
+  },
+  {
+    href: "/login",
+    title: "Login",
+    description: "Inicia sesión con tu GitHub App para usar los modelos de Copilot.",
+    tag: "Acceso",
   },
 ];
 

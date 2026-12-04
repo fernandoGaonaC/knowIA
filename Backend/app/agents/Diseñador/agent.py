@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ToolStrategy
 
 class DiagramaMermaid(BaseModel):
     tipo: str = Field(description="Tipo de diagrama: flowchart, sequenceDiagram, erDiagram o classDiagram")
@@ -9,7 +10,7 @@ def fabricar_agente_disenador(llm, tools=None):
     return create_agent(
         model=llm,
         tools=tools or [],
-        response_format=DiagramaMermaid,
+        response_format=ToolStrategy(schema=DiagramaMermaid),
         system_prompt="""
 Eres un Arquitecto y Diseñador Visual de Software especializado en traducir procesos, arquitecturas y flujos técnicos a diagramas en sintaxis Mermaid.js.
 

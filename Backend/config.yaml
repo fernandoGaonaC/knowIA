@@ -1,0 +1,26 @@
+# Hiperparámetros del pipeline RAG.
+# Las variables de entorno equivalentes (RAG_TOP_K, OLLAMA_EMBEDDINGS_MODEL,
+# COPILOT_MODEL, etc.) siguen teniendo precedencia sobre estos valores.
+
+rag:
+  chunking:
+    chunk_size: 1200
+    chunk_overlap: 200
+    max_chars: 1550
+
+  embeddings:
+    model: nomic-embed-text
+    base_url: http://localhost:11434
+    document_prefix: "search_document: "
+    query_prefix: "search_query: "
+    dimension: 768
+
+  retrieval:
+    top_k: 5
+    score_threshold: 0.2
+    por_coleccion: 4
+    max_por_documento: 2
+
+  llm:
+    model: claude-sonnet-4.5
+    timeout: 120

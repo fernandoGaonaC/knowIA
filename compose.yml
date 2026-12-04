@@ -11,40 +11,27 @@ services:
 
   modelo:
     image: ollama/ollama:latest
-    container_name: ollama_cpu_optimizado
-    environment:
-      OLLAMA_MAX_LOADED_MODELS: "2"
-      OLLAMA_NUM_PARALLEL: "1"      
-      OLLAMA_NUM_THREADS: "6"       
-      OLLAMA_KEEP_ALIVE: "-1"
-      OLLAMA_FLASH_ATTENTION: "1"
+    container_name: ollama_embeddings
     ports:
       - "11434:11434"
     volumes:
-      - ./ollama_data:/root/.ollama
+      - ollama_data:/root/.ollama
     restart: always
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    deploy:
-      resources:
-        limits:
-          cpus: '6.0'
-          memory: 12G
 
   ollama-init:
     image: ollama/ollama:latest
     container_name: ollama_init
     depends_on:
-      modelo:
-        condition: service_healthy
+      - modelo
     environment:
       OLLAMA_HOST: http://modelo:11434
-    # El modelo debe coincidir con OLLAMA_CHAT_MODEL (por defecto llama3.1).
-    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull ${OLLAMA_CHAT_MODEL:-llama3.1}"]
+    entrypoint: >
+      /bin/sh -c "
+      until ollama list > /dev/null 2>&1; do sleep 2; done;
+      ollama pull nomic-embed-text
+      "
     restart: "no"
 
 volumes:
   qdrant_data:
+  ollama_data:
