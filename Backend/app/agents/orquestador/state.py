@@ -1,7 +1,7 @@
 from typing import Annotated, Literal, TypedDict
 from langchain_core.messages import AnyMessage
 from langgraph.graph import add_messages
-from app.rag.retrieval import ChunkRecuperado
+from app.rag.retrieval.retriever import ChunkRecuperado
 
 class OrquestadorEstado(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]

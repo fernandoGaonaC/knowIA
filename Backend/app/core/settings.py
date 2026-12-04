@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     qdrant_collection: str | None = None
 
     # --- Ingesta local / arranque automático ---
-    documentos_dir: Path = BASE_DIR / "documentos"
+    documentos_dir: Path = BASE_DIR / "data"
     rag_auto_init: bool = True
     rag_startup_area_default: str = "documentacion"
 
@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     @classmethod
     def _directorio_absoluto(cls, valor: object) -> object:
         if valor is None or (isinstance(valor, str) and not valor.strip()):
-            return BASE_DIR / "documentos"
+            return BASE_DIR / "data"
         ruta = Path(str(valor)).expanduser()
         return ruta if ruta.is_absolute() else (BASE_DIR / ruta)
 

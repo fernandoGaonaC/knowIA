@@ -8,7 +8,7 @@ import app.core.logger
 from app.api.Documentos import router as documentos_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
-from app.service.startup_bootstrap import crear_startup_bootstrap_service
+from app.services.startup_bootstrap import crear_startup_bootstrap_service
 
 
 @asynccontextmanager

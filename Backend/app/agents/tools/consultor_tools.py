@@ -1,6 +1,6 @@
 from langchain_core.tools import tool
-from app.rag.embeddings import EmbeddingsError
-from app.rag.retrieval import RetrievalError, recuperar_chunks
+from app.rag.embeddings.embedder import EmbeddingsError
+from app.rag.retrieval.retriever import RetrievalError, recuperar_chunks
 
 @tool
 def buscar_documentos_rag(pregunta: str, area: str | None = None) -> str:

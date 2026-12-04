@@ -16,17 +16,16 @@ from app.agents.orquestador.router import (
     requiere_diagrama,
 )
 from app.agents.orquestador.state import OrquestadorEstado
-from app.rag.generation import (
+from app.rag.llm.llm_client import (
     FALLBACK,
-    _construir_prompt,
-    _formatear_contexto,
     anotar_citas,
     es_fallback,
     extraer_etapas,
     quitar_referencias,
 )
-from app.rag.retrieval import recuperar_chunks
-from app.service.metricas_consulta import medir_nodo
+from app.rag.prompts.prompt_templates import construir_prompt, formatear_contexto
+from app.rag.retrieval.retriever import recuperar_chunks
+from app.services.metricas_consulta import medir_nodo
 
 
 TIPOS_MERMAID = (
@@ -283,7 +282,7 @@ def construir_grafo(
             }
         return {
             "chunks": chunks,
-            "resultado_consultor": _construir_prompt(pregunta, chunks),
+            "resultado_consultor": construir_prompt(pregunta, chunks),
         }
 
     @medir_nodo("escritor")
@@ -291,7 +290,7 @@ def construir_grafo(
         print("[AGENTE] Escritor ejecutándose", flush=True)
         # El escritor trabaja sobre los chunks reales, nunca sobre la paráfrasis
         # de otro agente. Sin chunks (ruta de historial) usa el contexto previo.
-        contenido = _formatear_contexto(estado.get("chunks", []))
+        contenido = formatear_contexto(estado.get("chunks", []))
         if not contenido:
             contenido = estado.get("resultado_consultor") or ""
         resultado = escritor.invoke({
@@ -389,6 +388,6 @@ def construir_grafo(
 
     if checkpointer is None:
         checkpointer = MemorySaver(serde=JsonPlusSerializer(
-            allowed_msgpack_modules=[("app.rag.retrieval", "ChunkRecuperado")]
+            allowed_msgpack_modules=[("app.rag.retrieval.retriever", "ChunkRecuperado")]
         ))
     return grafo.compile(checkpointer=checkpointer)

@@ -3,8 +3,8 @@ import re
 from pydantic import BaseModel, Field
 from langchain_core.messages import RemoveMessage
 from app.agents.orquestador.state import OrquestadorEstado
-from app.rag.generation import FALLBACK, es_fallback
-from app.service.metricas_consulta import medir_nodo
+from app.rag.llm.llm_client import FALLBACK, es_fallback
+from app.services.metricas_consulta import medir_nodo
 
 PATRON_PIDE_DIAGRAMA = re.compile(
     r"\b(diagrama|diagramas|mermaid|flowchart|esquema|mapa\s+conceptual|"

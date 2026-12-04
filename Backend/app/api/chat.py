@@ -8,11 +8,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.api.auth import token_desde_cookies
 from app.core.config_local import LLMError, LLMSinSesionError
-from app.rag.embeddings import EmbeddingsError
-from app.rag.generation import GenerationError, RespuestaRAG
-from app.service.chat_copilot import consultar_copilot
-from app.service.Consulta import consultar_stream
-from app.rag.retrieval import RetrievalError
+from app.rag.embeddings.embedder import EmbeddingsError
+from app.rag.llm.llm_client import GenerationError, RespuestaRAG
+from app.services.chat_copilot import consultar_copilot
+from app.services.consulta import consultar_stream
+from app.rag.retrieval.retriever import RetrievalError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
