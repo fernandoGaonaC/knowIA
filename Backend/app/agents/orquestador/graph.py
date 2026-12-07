@@ -12,7 +12,6 @@ from app.agents.orquestador.router import (
     decidir_ruta_post_consultor,
     decidir_ruta_post_escritor,
     historial_reciente,
-    requiere_diagrama,
 )
 from app.agents.orquestador.state import OrquestadorEstado
 from app.rag.llm.llm_client import (
@@ -175,6 +174,35 @@ def _mermaid_desde_etapas(etapas: str) -> str:
     return "\n".join(lineas)
 
 
+def _generar_codigo_diagrama(disenador, contenido: str) -> str:
+    """Invoca al diseñador y devuelve un diagrama válido o cadena vacía.
+
+    Cualquier fallo del modelo (respuesta no estructurada, timeout, error del
+    proveedor) se degrada a "sin diagrama" para no romper la respuesta de
+    texto que ya se generó en el nodo escritor.
+    """
+    try:
+        resultado = disenador.invoke(
+            {"messages": [{"role": "user", "content": contenido}]}
+        )
+    except Exception as exc:  # noqa: BLE001 - el diagrama es opcional
+        logger.bind(agente="disenador").warning(
+            "No se pudo generar el diagrama: {}", exc
+        )
+        return ""
+
+    codigo = getattr(resultado, "codigo_mermaid", None)
+    if codigo is None and isinstance(resultado, dict):
+        codigo = resultado.get("codigo_mermaid")
+    codigo = _limpiar_mermaid(codigo or "")
+    if not _mermaid_valido(codigo):
+        logger.bind(agente="disenador").warning(
+            "Diagrama descartado: Mermaid inválido o con nodos internos"
+        )
+        return ""
+    return codigo
+
+
 def construir_grafo(
     llm,
     checkpointer=None,
@@ -182,7 +210,7 @@ def construir_grafo(
     token: str | None = None,
 ):
     escritor = agente_escritor(llm, [])
-    disenador = agente_disenador(llm_disenador or llm, [])
+    disenador = agente_disenador(llm_disenador or llm)
 
     clasificar_nodo = clasificador(llm)
 
@@ -287,8 +315,6 @@ def construir_grafo(
     @medir_nodo("escritor")
     def escritor_nodo(estado: OrquestadorEstado):
         logger.bind(agente="escritor").log("AGENTE", "Ejecutándose")
-        # El escritor trabaja sobre los chunks reales, nunca sobre la paráfrasis
-        # de otro agente. Sin chunks (ruta de historial) usa el contexto previo.
         contenido = formatear_contexto(estado.get("chunks", []))
         if not contenido:
             contenido = estado.get("resultado_consultor") or ""
@@ -337,18 +363,13 @@ def construir_grafo(
             if codigo:
                 logger.bind(agente="disenador").log("AGENTE", "[AGENTE] Diagrama de proceso generado sin LLM")
                 return {"resultado_diseñador": f"```mermaid\n{codigo}\n```"}
-        resultado = disenador.invoke({
-            "messages": [{
-                "role": "user",
-                "content": entrada_agente(estado, texto, pedir_citas=False),
-            }]
-        })
-        diagrama = resultado["structured_response"]
-        codigo = _limpiar_mermaid(diagrama.codigo_mermaid or "")
-        if not _mermaid_valido(codigo):
-            logger.bind(agente="disenador").log("AGENTE", "[AGENTE] Diagrama descartado: Mermaid inválido o con nodos internos")
+        resultado = _generar_codigo_diagrama(
+            disenador,
+            entrada_agente(estado, texto, pedir_citas=False),
+        )
+        if not resultado:
             return {"resultado_diseñador": ""}
-        return {"resultado_diseñador": f"```mermaid\n{codigo}\n```"}
+        return {"resultado_diseñador": f"```mermaid\n{resultado}\n```"}
 
     grafo = StateGraph(OrquestadorEstado)
 

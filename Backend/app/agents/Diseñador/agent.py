@@ -1,17 +1,26 @@
+from typing import Any
+
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableLambda
+from loguru import logger
 from pydantic import BaseModel, Field
-from langchain.agents import create_agent
-from langchain.agents.structured_output import ToolStrategy
+
 
 class DiagramaMermaid(BaseModel):
-    tipo: str = Field(description="Tipo de diagrama: flowchart, sequenceDiagram, erDiagram o classDiagram")
-    codigo_mermaid: str = Field(description="Código Mermaid válido, sin las etiquetas ```mermaid ni ```")
+    tipo: str = Field(
+        description=(
+            "Tipo de diagrama: flowchart, sequenceDiagram, erDiagram o "
+            "classDiagram"
+        )
+    )
+    codigo_mermaid: str = Field(
+        description=(
+            "Código Mermaid válido, sin las etiquetas ```mermaid ni ```"
+        )
+    )
 
-def fabricar_agente_disenador(llm, tools=None):
-    return create_agent(
-        model=llm,
-        tools=tools or [],
-        response_format=ToolStrategy(schema=DiagramaMermaid),
-        system_prompt="""
+
+PROMPT_SISTEMA = """
 Eres un Arquitecto y Diseñador Visual de Software especializado en traducir procesos, arquitecturas y flujos técnicos a diagramas en sintaxis Mermaid.js.
 
 TU OBJETIVO:
@@ -38,7 +47,13 @@ REGLAS ESTRICTAS:
    - Mantén entre 5 y 15 nodos por diagrama para que sea legible en un chat. Si el proceso es muy extenso, agrupa pasos lógicos usando `subgraph`.
    - Etiqueta las flechas de decisión claramente (ej. `-->|"Sí"|`, `-->|"Error 401"|`).
 
-Ejemplo de estructura (no copies estos nodos ni los sustituyas por los de la explicación):
+FORMATO DE SALIDA (OBLIGATORIO):
+- Devuelve un objeto JSON con exactamente dos campos: `tipo` y `codigo_mermaid`.
+- `tipo` debe ser uno de: `flowchart`, `sequenceDiagram`, `erDiagram`, `classDiagram`.
+- `codigo_mermaid` debe contener el código completo, empezando por el tipo de diagrama (por ejemplo `flowchart TD`) y sin cercas ``` ni texto adicional.
+- No añadas explicaciones antes ni después del JSON.
+
+Ejemplo de estructura del campo `codigo_mermaid` (no copies estos nodos ni los sustituyas por los de la explicación):
 flowchart TD
     A["Inicio"] --> B["Validar solicitud"]
     B --> C{"¿Cumple requisitos?"}
@@ -46,4 +61,45 @@ flowchart TD
     C -->|"No"| E["Devolver solicitud"]
     D --> F(["Fin"])
 """
-    )
+
+
+def _mensajes(entrada: Any) -> list[Any]:
+    """Normaliza la entrada al historial que espera el modelo."""
+    if isinstance(entrada, dict):
+        mensajes = entrada.get("messages", [])
+    else:
+        mensajes = entrada
+    if isinstance(mensajes, (str, BaseMessage)):
+        mensajes = [mensajes]
+    return [
+        HumanMessage(content=mensaje)
+        if isinstance(mensaje, str)
+        else mensaje
+        for mensaje in mensajes
+    ]
+
+
+def fabricar_agente_disenador(llm, tools=None):
+    """Cadena de salida estructurada del agente diseñador.
+
+    ``ChatGitHubCopilot`` no implementa ``bind_tools``, por lo que
+    ``ToolStrategy`` fallaba en la primera invocación con
+    ``NotImplementedError``. Esta implementación usa
+    ``with_structured_output``: el modelo recibe el esquema de
+    :class:`DiagramaMermaid` en el prompt y la respuesta se valida con
+    Pydantic, sin tool calling.
+
+    ``tools`` se acepta por compatibilidad con la firma anterior y se ignora:
+    el diseñador no necesita herramientas para generar un diagrama.
+    """
+    if tools:
+        logger.bind(agente="disenador").warning(
+            "El diseñador no usa herramientas; se ignoran las tools recibidas."
+        )
+
+    estructurado = llm.with_structured_output(DiagramaMermaid)
+
+    def preparar(entrada: Any) -> list[Any]:
+        return [SystemMessage(content=PROMPT_SISTEMA), *_mensajes(entrada)]
+
+    return RunnableLambda(preparar) | estructurado
