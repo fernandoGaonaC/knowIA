@@ -1,9 +1,12 @@
 import re
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import StateGraph, START, END
-from app.agents.escritor.agent import fabricar_agente as agente_escritor
+from app.agents.escritor.agent import (
+    MENSAJE_ERROR as MENSAJE_ERROR_ESCRITOR,
+    fabricar_escritor as agente_escritor,
+)
 from app.agents.Diseñador.agent import fabricar_agente_disenador as agente_disenador
 from loguru import logger
 from app.agents.orquestador.router import (
@@ -209,7 +212,7 @@ def construir_grafo(
     llm_disenador=None,
     token: str | None = None,
 ):
-    escritor = agente_escritor(llm, [])
+    escritor = agente_escritor(llm)
     disenador = agente_disenador(llm_disenador or llm)
 
     clasificar_nodo = clasificador(llm)
@@ -268,13 +271,24 @@ def construir_grafo(
             return {"consulta_busqueda": pregunta}
         try:
             respuesta = llm.invoke(
-                "Reescribe la última pregunta como una consulta de búsqueda "
-                "autónoma usando el historial. No respondas la pregunta. "
-                "Devuelve solo la consulta, sin comillas ni explicación, "
-                "con un máximo de 200 caracteres. Si la pregunta ya es "
-                "autónoma, devuélvela igual.\n\n"
-                f"HISTORIAL:\n{historial}\n\n"
-                f"PREGUNTA:\n{pregunta}"
+                [
+                    SystemMessage(
+                        content=(
+                            "Reescribe únicamente la pregunta de seguimiento "
+                            "como una consulta de búsqueda autónoma en español, "
+                            "usando el historial. No respondas la pregunta. "
+                            "Devuelve solo la consulta, sin comillas ni "
+                            "explicación, con un máximo de 200 caracteres. Si "
+                            "la pregunta ya es autónoma, devuélvela igual."
+                        )
+                    ),
+                    HumanMessage(
+                        content=(
+                            f"HISTORIAL:\n{historial}\n\n"
+                            f"PREGUNTA:\n{pregunta}"
+                        )
+                    ),
+                ]
             )
             texto = str(getattr(respuesta, "content", respuesta) or "").strip()
         except Exception:  # noqa: BLE001 - la consulta original es un fallback válido
@@ -318,12 +332,19 @@ def construir_grafo(
         contenido = formatear_contexto(estado.get("chunks", []))
         if not contenido:
             contenido = estado.get("resultado_consultor") or ""
-        resultado = escritor.invoke({
-            "messages": [
-                {"role": "user", "content": entrada_agente(estado, contenido)}
-            ]
-        })
-        salida = resultado["messages"][-1].content
+        try:
+            resultado = escritor.invoke(
+                {"messages": [{"role": "user", "content": entrada_agente(estado, contenido)}]}
+            )
+        except Exception as exc:  # noqa: BLE001 - error controlado para el usuario
+            logger.bind(agente="escritor").warning(
+                "No se pudo invocar al escritor: {}", exc
+            )
+            return {
+                "resultado_escritor": MENSAJE_ERROR_ESCRITOR,
+                "messages": [AIMessage(content=MENSAJE_ERROR_ESCRITOR)],
+            }
+        salida = getattr(resultado, "content", resultado)
         texto_bruto = salida if isinstance(salida, str) else str(salida)
         texto = re.sub(
             r"```mermaid\b.*?```",

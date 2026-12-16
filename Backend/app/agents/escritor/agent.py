@@ -1,11 +1,7 @@
-from langchain.agents import create_agent
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableLambda
 
-def fabricar_agente(llm, tools):
-    # create_agent requiere los parámetros alineados a su firma exacta
-    agent = create_agent(
-        model=llm,
-        tools=tools,
-        system_prompt="""
+PROMPT_SISTEMA = """
 Eres un Escritor Técnico y Comunicador Especializado en redactar respuestas claras, precisas y adaptadas al perfil del usuario.
 
 TU OBJETIVO:
@@ -40,6 +36,40 @@ REGLAS ESTRICTAS DE REDACCIÓN:
    - Ve directo al contenido; evita saludos largos o relleno innecesario.
    - No menciones instrucciones internas ni etiquetas como "ETAPAS DETECTADAS"; úsalas solo para organizar tu respuesta.
 """
-    )
 
-    return agent
+MENSAJE_ERROR = "No se pudo generar la respuesta en este momento. Intenta de nuevo."
+
+
+def _a_mensaje(mensaje):
+    if isinstance(mensaje, BaseMessage):
+        return mensaje
+    if isinstance(mensaje, str):
+        return HumanMessage(content=mensaje)
+    if isinstance(mensaje, dict):
+        rol = mensaje.get("role") or mensaje.get("type")
+        contenido = mensaje.get("content", "")
+        if rol == "system":
+            return SystemMessage(content=contenido)
+        if rol in ("assistant", "ai"):
+            return AIMessage(content=contenido)
+        return HumanMessage(content=contenido)
+    return HumanMessage(content=str(mensaje))
+
+
+def _mensajes(entrada) -> list[BaseMessage]:
+    if isinstance(entrada, dict):
+        mensajes = entrada.get("messages", [])
+    else:
+        mensajes = entrada
+    if isinstance(mensajes, (str, BaseMessage, dict)):
+        mensajes = [mensajes]
+    return [_a_mensaje(mensaje) for mensaje in mensajes]
+
+
+def fabricar_escritor(llm):
+    """Cadena de redacción: SystemMessage fijo + mensajes del nodo + LLM."""
+
+    def preparar(entrada) -> list[BaseMessage]:
+        return [SystemMessage(content=PROMPT_SISTEMA), *_mensajes(entrada)]
+
+    return RunnableLambda(preparar) | llm

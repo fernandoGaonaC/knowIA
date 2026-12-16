@@ -143,6 +143,8 @@ async def consultar_stream(
                         if nodo not in ESTADOS_NODOS or not isinstance(cambios, dict):
                             continue
                         resultado.update(cambios)
+                        if nodo == "disenador" and not cambios.get("resultado_diseñador"):
+                            continue
                         yield {"type": "status", "message": ESTADOS_NODOS[nodo]}
             finally:
                 await stream.aclose()

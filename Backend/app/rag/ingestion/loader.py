@@ -14,7 +14,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence
 
 from app.rag.chunking.chunker import cortadorDocumento
 from app.rag.embeddings.embedder import (
@@ -126,12 +126,16 @@ def ingerir_texto_markdown(
     fuente: str,
     documento_id: str | None = None,
     token: str | None = None,
+    metadatos_extra: Mapping[str, Any] | None = None,
 ) -> ResultadoIngesta:
     """Indexa un documento de texto plano/Markdown completo.
 
-    Es la pieza compartida por la subida de archivos y la carga local. Lanza
-    subclases de ``IngestionError`` para que cada adaptador (HTTP o arranque)
-    traduzca el fallo a su propio modelo de errores.
+    Es la pieza compartida por la subida de archivos, la carga local y la
+    sincronización de actas de Obsidian. ``metadatos_extra`` permite añadir
+    campos de dominio (por ejemplo el frontmatter YAML de un acta) al payload
+    de cada chunk sin alterar los campos base del pipeline. Lanza subclases de
+    ``IngestionError`` para que cada adaptador (HTTP o arranque) traduzca el
+    fallo a su propio modelo de errores.
     """
     try:
         area_normalizada = normalizar_area(area)
@@ -182,16 +186,36 @@ def ingerir_texto_markdown(
         str(uuid.uuid5(uuid.NAMESPACE_URL, f"{identificador}:{indice}"))
         for indice in range(len(chunks))
     ]
+    campos_reservados = {
+        "documento_id",
+        "area_id",
+        "fuente",
+        "filename",
+        "chunk_index",
+        "texto",
+        "hash",
+        "content_hash",
+        "embedding_model",
+        "embedding_dim",
+    }
+    extras = {
+        str(clave): valor
+        for clave, valor in (metadatos_extra or {}).items()
+        if str(clave) not in campos_reservados
+    }
     payloads = [
         {
             "documento_id": identificador,
             "area_id": area_normalizada,
             "fuente": fuente,
+            "filename": fuente,
             "chunk_index": indice,
             "texto": chunk,
             "hash": hash_documento,
+            "content_hash": hash_documento,
             "embedding_model": modelo,
             "embedding_dim": dimension,
+            **extras,
         }
         for indice, chunk in enumerate(chunks)
     ]
