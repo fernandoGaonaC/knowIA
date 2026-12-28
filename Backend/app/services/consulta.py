@@ -1,5 +1,4 @@
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from time import perf_counter
@@ -21,13 +20,11 @@ from app.services.metricas_consulta import RegistroConsulta, activar_registro
 
 
 _bloqueos = WeakKeyDictionary()
+_TIMEOUT_NODO = 120.0
 
 
 def _timeout_nodo() -> float:
-    try:
-        return max(float(os.getenv("RAG_NODE_TIMEOUT", "120")), 1.0)
-    except ValueError:
-        return 120.0
+    return _TIMEOUT_NODO
 
 
 ESTADOS_NODOS = {

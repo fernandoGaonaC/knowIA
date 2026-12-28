@@ -15,8 +15,7 @@ const QDRANT_URL = (process.env.QDRANT_URL ?? "http://localhost:6333").replace(
   "",
 );
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined;
-const QDRANT_TIMEOUT_MS =
-  Number.parseInt(process.env.QDRANT_TIMEOUT_MS ?? "15000", 10) || 15_000;
+const QDRANT_TIMEOUT_MS = 15_000;
 const MAX_VECINOS = 50;
 const MAX_PAGINAS_CONEO = 100;
 

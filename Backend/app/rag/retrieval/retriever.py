@@ -1,4 +1,3 @@
-import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,7 +14,7 @@ from app.rag.vectordb.vector_store import (
     nombre_coleccion,
     sufijo_coleccion,
 )
-from app.utils.helpers import leer_entero_env, leer_float_env, normalizar_texto
+from app.utils.helpers import normalizar_texto
 
 _config = obtener_config_rag()
 
@@ -250,7 +249,7 @@ def _expandir_documento_proceso(
     if not candidatos:
         return seleccionados
     mejor = max(candidatos, key=lambda resultado: resultado.score)
-    margen = leer_float_env("RAG_MARGEN_PROCESO", 0.05)
+    margen = 0.05
     if mejor.score < resultados[0].score - margen:
         return seleccionados
 
@@ -271,7 +270,7 @@ def _expandir_documento_proceso(
     if not any(_coincide(termino, texto_documento) for termino in terminos):
         return seleccionados
 
-    limite = max(leer_entero_env("RAG_MAX_CHUNKS_PROCESO", 4), 1)
+    limite = 4
     if top_k > 1:
         limite = min(limite, top_k - 1)
     puntos = puntos[:limite]
@@ -349,22 +348,13 @@ def recuperar_chunks(
         return []
 
     if top_k is None:
-        top_k = leer_entero_env("RAG_TOP_K", _config.retrieval.top_k)
+        top_k = _config.retrieval.top_k
     if score_threshold is None:
-        score_threshold = leer_float_env(
-            "RAG_SCORE_THRESHOLD", _config.retrieval.score_threshold
-        )
+        score_threshold = _config.retrieval.score_threshold
     if top_k <= 0:
         return []
-    por_coleccion = max(
-        leer_entero_env("RAG_POR_COLECCION", _config.retrieval.por_coleccion), 1
-    )
-    max_por_documento = max(
-        leer_entero_env(
-            "RAG_MAX_POR_DOC", _config.retrieval.max_por_documento
-        ),
-        1,
-    )
+    por_coleccion = max(_config.retrieval.por_coleccion, 1)
+    max_por_documento = max(_config.retrieval.max_por_documento, 1)
 
     if not token:
         raise SesionExpiradaError(

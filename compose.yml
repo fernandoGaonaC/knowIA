@@ -7,7 +7,7 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
-    restart: always
+    restart: unless-stopped
 
   modelo:
     image: ollama/ollama:latest
@@ -16,13 +16,20 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
-    restart: always
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
 
   ollama-init:
     image: ollama/ollama:latest
     container_name: ollama_init
     depends_on:
-      - modelo
+      modelo:
+        condition: service_healthy
     environment:
       OLLAMA_HOST: http://modelo:11434
     entrypoint: >
@@ -32,6 +39,73 @@ services:
       "
     restart: "no"
 
+  backend:
+    build:
+      context: ./Backend
+      dockerfile: Dockerfile
+    container_name: knowia_backend
+    depends_on:
+      qdrant:
+        condition: service_started
+      ollama-init:
+        condition: service_completed_successfully
+    environment:
+      # GitHub App
+      GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
+      # Direcciones front/back
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      FRONTEND_AUTH_REDIRECT: ${FRONTEND_AUTH_REDIRECT:-/}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
+      REDIRECT_URI: ${REDIRECT_URI:-http://localhost:8000/auth/github/callback}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      # Servicios internos de la red de Docker
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      OLLAMA_BASE_URL: http://modelo:11434
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_data:/app/data
+      - backend_logs:/app/logs
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    container_name: knowia_frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      # URL que usa el servidor de Next.js para hablar con el backend.
+      API_URL: http://backend:8000
+      # URL pública que usa el navegador.
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
 volumes:
   qdrant_data:
   ollama_data:
+  backend_data:
+  backend_logs:
