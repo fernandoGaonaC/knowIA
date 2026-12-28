@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import re
@@ -8,8 +9,7 @@ from app.api.auth import token_desde_cookies
 from app.core.config_local import LLMError, LLMSinSesionError
 from app.rag.embeddings.embedder import EmbeddingsError
 from app.rag.llm.llm_client import GenerationError, RespuestaRAG
-from app.services.chat_copilot import consultar_copilot
-from app.services.consulta import consultar_stream
+from app.services.consulta import consultar, consultar_stream
 from app.rag.retrieval.retriever import RetrievalError
 from loguru import logger  
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -74,11 +74,11 @@ def _serializar_fuentes(respuesta: RespuestaRAG) -> list[dict]:
 @router.post("")
 @router.post("/")
 async def chat_endpoint(payload: ChatRequest, request: Request):
-    """Chat HTTP con el SDK oficial de GitHub Copilot.
+    """Chat HTTP sobre el flujo agéntico de LangGraph.
 
-    El token se toma exclusivamente de la cookie HttpOnly de la sesión de
-    GitHub. Las peticiones sin sesión se rechazan con 401 antes de iniciar
-    cualquier sesión de Copilot.
+    Usa el mismo servicio que el WebSocket (``consultar``), respetando el
+    ``session_id`` enviado por el cliente para conservar el historial. El
+    token se toma exclusivamente de la cookie HttpOnly de la sesión de GitHub.
     """
     token = token_desde_cookies(request.cookies)
     if not token:
@@ -97,9 +97,11 @@ async def chat_endpoint(payload: ChatRequest, request: Request):
         )
 
     try:
-        respuesta = await consultar_copilot(
+        respuesta = await asyncio.to_thread(
+            consultar,
             pregunta,
             payload.area or None,
+            payload.session_id,
             token,
         )
     except LLMSinSesionError as exc:

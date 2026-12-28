@@ -1,6 +1,7 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager, suppress
 from loguru import logger
-from contextlib import asynccontextmanager
 from urllib.parse import urlparse
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,14 +9,19 @@ import app.core.logger
 from app.api.Documentos import router as documentos_router
 from app.api.auth import router as auth_router
 from app.api.chat import router as chat_router
+from app.services.obsidian_actas import sincronizar_actas_en_segundo_plano
 from app.services.startup_bootstrap import crear_startup_bootstrap_service
+
+
+_tareas_actas: set[asyncio.Task[None]] = set()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Inicializa el almacén vectorial antes de aceptar tráfico.
     Cualquier fallo se registra y se ignora: la aplicación debe arrancar
-    aunque Qdrant u Ollama no estén disponibles todavía.
+    aunque Qdrant u Ollama no estén disponibles todavía. La sincronización de
+    actas de Obsidian se lanza en segundo plano para no retrasar el arranque.
     """
     try:
         bootstrap = crear_startup_bootstrap_service()
@@ -23,7 +29,21 @@ async def lifespan(_app: FastAPI):
     except Exception:  # noqa: BLE001 - el arranque nunca debe caerse
         # logger.exception registra el error en rojo + el traceback completo
         logger.exception("startup.bootstrap.error_inesperado")
-    yield
+
+    tarea_actas = asyncio.create_task(
+        sincronizar_actas_en_segundo_plano(),
+        name="obsidian-actas-sync",
+    )
+    _tareas_actas.add(tarea_actas)
+    tarea_actas.add_done_callback(_tareas_actas.discard)
+
+    try:
+        yield
+    finally:
+        if not tarea_actas.done():
+            tarea_actas.cancel()
+        with suppress(asyncio.CancelledError):
+            await tarea_actas
 
 
 app = FastAPI(lifespan=lifespan)

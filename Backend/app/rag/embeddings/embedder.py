@@ -1,16 +1,16 @@
 from __future__ import annotations
 import os
 from functools import lru_cache
-from dotenv import load_dotenv
 from langchain_ollama import OllamaEmbeddings
-from app.core.config import BASE_DIR, obtener_config_rag
-
-load_dotenv(BASE_DIR / ".env")
+from app.core.config import obtener_config_rag
 
 _config = obtener_config_rag()
 
 DEFAULT_MODEL = _config.embeddings.model
-DEFAULT_BASE_URL = _config.embeddings.base_url
+# En Docker la URL interna de Ollama se inyecta desde docker-compose.
+DEFAULT_BASE_URL = (
+    os.getenv("OLLAMA_BASE_URL") or _config.embeddings.base_url
+).strip().rstrip("/")
 DEFAULT_DOCUMENT_PREFIX = _config.embeddings.document_prefix
 DEFAULT_QUERY_PREFIX = _config.embeddings.query_prefix
 
@@ -24,23 +24,18 @@ class SesionExpiradaError(EmbeddingsError):
 
 @lru_cache(maxsize=1)
 def obtener_modelo_embeddings() -> str:
-    return os.getenv("OLLAMA_EMBEDDINGS_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    return DEFAULT_MODEL
 
 
 @lru_cache(maxsize=1)
 def obtener_embeddings() -> OllamaEmbeddings:
-    base_url = os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL).rstrip("/")
     return OllamaEmbeddings(
         model=obtener_modelo_embeddings(),
-        base_url=base_url,
+        base_url=DEFAULT_BASE_URL.rstrip("/"),
     )
 
-def _prefijo(variable: str, default: str) -> str:
-    valor = os.getenv(variable)
-    return default if valor is None else valor
-
 def _error_conexion(exc: Exception) -> EmbeddingsError:
-    base_url = os.getenv("OLLAMA_BASE_URL", DEFAULT_BASE_URL)
+    base_url = DEFAULT_BASE_URL
     modelo = obtener_modelo_embeddings()
     return EmbeddingsError(
         f"No se pudieron generar embeddings con Ollama (modelo '{modelo}' en "
@@ -61,8 +56,7 @@ def embeber_chunks(
     if not textos:
         return []
 
-    prefijo = _prefijo("EMBEDDINGS_DOCUMENT_PREFIX", DEFAULT_DOCUMENT_PREFIX)
-    entradas = [f"{prefijo}{texto}" for texto in textos]
+    entradas = [f"{DEFAULT_DOCUMENT_PREFIX}{texto}" for texto in textos]
     embeddings = obtener_embeddings()
     vectores: list[list[float]] = []
 
@@ -86,35 +80,27 @@ def embeber_consulta(texto: str, token: str | None = None) -> list[float]:
 
     ``token`` se mantiene por compatibilidad: los embeddings son locales.
     """
-    prefijo = _prefijo("EMBEDDINGS_QUERY_PREFIX", DEFAULT_QUERY_PREFIX)
     try:
-        return obtener_embeddings().embed_query(f"{prefijo}{texto}")
+        return obtener_embeddings().embed_query(f"{DEFAULT_QUERY_PREFIX}{texto}")
     except Exception as exc:  # noqa: BLE001 - se traduce a un error de dominio
         raise _error_conexion(exc) from exc
 
 
 def validar_dimension(vector: list[float]) -> int:
-    """Devuelve la dimensión real y la compara con EMBEDDINGS_DIM o config.yaml."""
+    """Devuelve la dimensión real y la compara con config.yaml."""
     dimension = len(vector)
     if dimension == 0:
         raise EmbeddingsError("Ollama devolvió un vector vacío.")
 
-    esperada = os.getenv("EMBEDDINGS_DIM")
-    if esperada is None or not esperada.strip():
-        esperada_int = _config.embeddings.dimension
-        if esperada_int is None:
-            return dimension
-    else:
-        try:
-            esperada_int = int(esperada)
-        except ValueError as exc:
-            raise EmbeddingsError("EMBEDDINGS_DIM debe ser un número entero.") from exc
+    esperada_int = _config.embeddings.dimension
+    if esperada_int is None:
+        return dimension
 
     if esperada_int != dimension:
         raise EmbeddingsError(
-            f"EMBEDDINGS_DIM={esperada_int} no coincide con la dimensión real "
+            f"La dimensión configurada ({esperada_int}) no coincide con la dimensión real "
             f"{dimension} del modelo '{obtener_modelo_embeddings()}'. "
-            "Corrige la variable o cambia de modelo y reindexa."
+            "Corrige config.yaml o cambia de modelo y reindexa."
         )
 
     return dimension

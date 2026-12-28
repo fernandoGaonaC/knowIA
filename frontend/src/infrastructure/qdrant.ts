@@ -9,16 +9,25 @@ import {
   type PuntoResumen,
   type ResumenColeccion,
 } from "@/src/domain/colecciones";
+import type {
+  DocumentosVectorialesRepository,
+  ReferenciaDocumento,
+  ResultadoEliminacion,
+} from "@/src/domain/documentos-indexados";
 
 const QDRANT_URL = (process.env.QDRANT_URL ?? "http://localhost:6333").replace(
   /\/+$/,
   "",
 );
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY?.trim() || undefined;
-const QDRANT_TIMEOUT_MS =
-  Number.parseInt(process.env.QDRANT_TIMEOUT_MS ?? "15000", 10) || 15_000;
+const QDRANT_TIMEOUT_MS = 15_000;
 const MAX_VECINOS = 50;
 const MAX_PAGINAS_CONEO = 100;
+const TAMANO_PAGINA_DOCUMENTOS = 256;
+const MAX_PUNTOS_DOCUMENTOS = 50_000;
+const MAX_PAGINAS_DOCUMENTOS = Math.ceil(
+  MAX_PUNTOS_DOCUMENTOS / TAMANO_PAGINA_DOCUMENTOS,
+);
 
 const NOMBRE_COLECCION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
@@ -417,3 +426,86 @@ export async function vecinos(
       .slice(0, cantidad);
   }
 }
+
+/** Recorre todos los puntos de una colección (sin vectores) para agruparlos en documentos. */
+async function escanearColeccion(
+  coleccion: string,
+): Promise<{ puntos: PuntoResumen[]; truncado: boolean }> {
+  if (!(await coleccionExiste(coleccion))) {
+    return { puntos: [], truncado: false };
+  }
+
+  const puntos: PuntoResumen[] = [];
+  let offset: string | number | undefined;
+  let truncado = false;
+
+  for (let pagina = 0; pagina < MAX_PAGINAS_DOCUMENTOS; pagina += 1) {
+    const resultado = await ejecutar(() =>
+      qdrant().scroll(coleccion, {
+        limit: TAMANO_PAGINA_DOCUMENTOS,
+        offset,
+        with_payload: true,
+        with_vector: false,
+      }),
+    );
+
+    for (const punto of resultado.points) {
+      puntos.push(aPunto(punto));
+    }
+
+    const siguiente = resultado.next_page_offset;
+    if (
+      siguiente === null ||
+      siguiente === undefined ||
+      typeof siguiente === "object"
+    ) {
+      break;
+    }
+    if (puntos.length >= MAX_PUNTOS_DOCUMENTOS) {
+      truncado = true;
+      break;
+    }
+    offset = normalizarIdPunto(String(siguiente));
+  }
+
+  return { puntos, truncado };
+}
+
+/**
+ * Elimina de Qdrant todos los chunks de un documento.
+ * Si el documento tiene `documento_id` (o `fuente`/`filename`), borra por filtro
+ * para incluir cualquier chunk que se haya indexado desde el último listado.
+ */
+async function eliminarDocumento(
+  referencia: ReferenciaDocumento,
+): Promise<ResultadoEliminacion> {
+  const { coleccion, criterio, valor } = referencia;
+  const filtro: Schemas["Filter"] | undefined =
+    criterio === "punto"
+      ? undefined
+      : { must: [{ key: criterio, match: { value: valor } }] };
+  const ids =
+    criterio === "punto"
+      ? (referencia.ids ?? [valor]).map(normalizarIdPunto)
+      : undefined;
+
+  const eliminados = filtro
+    ? (await ejecutar(() => qdrant().count(coleccion, { filter: filtro, exact: true })))
+        .count
+    : (ids?.length ?? 0);
+
+  const selector: Schemas["PointsSelector"] = filtro
+    ? { filter: filtro }
+    : { points: ids ?? [] };
+
+  await ejecutar(() =>
+    qdrant().delete(coleccion, { ...selector, wait: true }),
+  );
+
+  return { eliminados };
+}
+
+export const qdrantDocumentos: DocumentosVectorialesRepository = {
+  escanear: escanearColeccion,
+  eliminar: eliminarDocumento,
+};

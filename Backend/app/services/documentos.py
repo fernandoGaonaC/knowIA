@@ -14,6 +14,7 @@ from app.rag.ingestion.loader import (
     documento_id_para,
     ingerir_texto_markdown,
 )
+from app.services.base_documental import programar_guardado_copia
 
 DIRECTORIO_RAG = get_settings().documentos_dir
 ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
@@ -56,6 +57,10 @@ def almacenar_Docs(file: UploadFile, areas: str, token: str) -> dict:
     file_path_md = area_directorio / nombre_md
     resultado_conversion = convertir_a_markdown(file, file_path_md, ext)
     texto_completo = resultado_conversion["texto_contenido"]
+
+    # Copia del Markdown a ../BaseDocumental/<area>/ en segundo plano. Cualquier
+    # fallo se registra en logs y no interrumpe la ingesta principal.
+    programar_guardado_copia(texto_completo, filename, area)
 
     try:
         # Mismo pipeline que usa la inicialización automática al arrancar.

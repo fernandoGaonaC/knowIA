@@ -3,13 +3,10 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any, AsyncIterator, Coroutine, List, Optional
-from dotenv import load_dotenv
 from langchain_core.callbacks import (AsyncCallbackManagerForLLMRun,CallbackManagerForLLMRun)
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (AIMessage,AIMessageChunk,BaseMessage,HumanMessage,SystemMessage)
@@ -24,11 +21,10 @@ try:  # SDK: la ruta del import cambió entre versiones
 except ImportError:  # pragma: no cover
     from copilot import PermissionHandler
 
-load_dotenv(Path(__file__).resolve().parents[2] / ".env")
-
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "auto"
+DEFAULT_TIMEOUT = 120.0
 _EVENTOS_DELTA = {"assistant.message_delta", "assistant.message.delta"}
 
 class LLMError(RuntimeError):
@@ -43,20 +39,6 @@ class LLMSinSesionError(LLMError):
 # ---------------------------------------------------------------------------
 # Configuración
 # ---------------------------------------------------------------------------
-def _env(nuevo: str, viejo: str | None = None, default: str = "") -> str:
-    """Lee una variable nueva y, si no existe, su equivalente antiguo."""
-    valor = os.getenv(nuevo)
-    if valor is None and viejo:
-        valor = os.getenv(viejo)
-    return (valor if valor is not None else default).strip() or default
-
-
-def _float_env(nuevo: str, viejo: str | None, default: float) -> float:
-    try:
-        return float(_env(nuevo, viejo, str(default)))
-    except ValueError:
-        return default
-
 _PISTAS_SESION = (
     "401",
     "403",
@@ -488,8 +470,8 @@ def _crear_llm(token: str | None = None) -> ChatGitHubCopilot:
 
     return ChatGitHubCopilot(
         github_token=token.strip(),
-        model=_env("COPILOT_CHAT_MODEL", "COPILOT_MODEL", DEFAULT_MODEL),
-        request_timeout=_float_env("LLM_TIMEOUT", None, 120.0),
+        model=DEFAULT_MODEL,
+        request_timeout=DEFAULT_TIMEOUT,
     )
 
 

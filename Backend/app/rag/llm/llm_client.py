@@ -1,8 +1,7 @@
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from app.core.config_local import obtener_llm
-from app.rag.prompts.prompt_templates import FALLBACK, construir_prompt
+from app.rag.prompts.prompt_templates import FALLBACK
 from app.rag.retrieval.retriever import ChunkRecuperado
 
 _PALABRAS_VACIAS = {
@@ -310,26 +309,6 @@ class Fuente:
 class RespuestaRAG:
     respuesta: str
     fuentes: list[Fuente] = field(default_factory=list)
-
-
-def generar_respuesta(
-    pregunta: str,
-    chunks: list[ChunkRecuperado],
-    token: str | None = None,
-) -> RespuestaRAG:
-    """Genera una respuesta fundamentada y devuelve solo las fuentes citadas."""
-    if not chunks:
-        return RespuestaRAG(respuesta=FALLBACK, fuentes=[])
-
-    try:
-        respuesta_llm = obtener_llm(token).invoke(construir_prompt(pregunta, chunks))
-        contenido = getattr(respuesta_llm, "content", respuesta_llm)
-    except Exception as exc:  # noqa: BLE001 - dependencia externa
-        raise GenerationError(
-            f"No se pudo generar la respuesta con GitHub Models: {exc}"
-        ) from exc
-
-    return construir_respuesta(str(contenido), chunks)
 
 
 def quitar_referencias(texto: str) -> str:

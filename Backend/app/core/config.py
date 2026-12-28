@@ -2,9 +2,7 @@
 
 Los valores viven en ``Backend/config.yaml``. Si el archivo no existe o no es
 válido se usan valores por defecto equivalentes a los que tenía el código antes
-de centralizar la configuración. Las variables de entorno siguen teniendo
-precedencia en los módulos que ya las soportaban (por ejemplo ``RAG_TOP_K``),
-de modo que el despliegue actual no cambia de comportamiento.
+de centralizar la configuración.
 """
 
 from __future__ import annotations

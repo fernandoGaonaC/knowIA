@@ -1,6 +1,4 @@
-# Hiperparámetros del pipeline RAG.
-# Las variables de entorno equivalentes (RAG_TOP_K, OLLAMA_EMBEDDINGS_MODEL,
-# COPILOT_MODEL, etc.) siguen teniendo precedencia sobre estos valores.
+# Hiperparámetros del pipeline RAG (valores fijos, sin variables de entorno).
 
 rag:
   chunking:
