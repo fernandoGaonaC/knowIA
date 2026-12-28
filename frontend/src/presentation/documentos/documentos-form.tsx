@@ -2,7 +2,6 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { subirDocumento } from "@/src/composition";
-import { WorkspaceNav } from "../workspace-nav";
 
 const inputClass =
   "rounded-lg border border-line-strong bg-surface px-3 py-2 text-ink outline-none transition-colors placeholder:text-ink-subtle/70 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/15";
@@ -39,11 +38,11 @@ export function DocumentosForm() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
-      <WorkspaceNav />
+    <section className="max-w-3xl">
       <h1 className="text-2xl font-semibold tracking-tight text-brand-950">Documentos</h1>
       <p className="mb-6 mt-2 text-sm text-ink-muted">
-        Sube archivos PDF, DOCX, TXT o MD para tu base de conocimiento.
+        Sube archivos PDF, DOCX, TXT o MD para tu base de conocimiento y gestiona
+        los documentos ya indexados en Qdrant.
       </p>
       <form onSubmit={submit} className="rounded-card border border-line bg-surface p-6 shadow-card">
         <fieldset disabled={uploading} className="flex flex-col gap-5 disabled:opacity-60">
@@ -90,9 +89,9 @@ export function DocumentosForm() {
         )}
       </form>
       <p className="mt-4 text-xs leading-5 text-ink-subtle">
-        El backend actual solo permite subir documentos; todavía no ofrece listado, descarga ni
-        eliminación.
+        La subida la procesa el backend; el listado y la eliminación actúan
+        directamente sobre los chunks almacenados en Qdrant.
       </p>
-    </main>
+    </section>
   );
 }

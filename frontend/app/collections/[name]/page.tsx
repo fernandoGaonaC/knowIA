@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { gestionarDocumentos } from "@/src/composition-servidor";
 import type { ConteoArchivo } from "@/src/domain/colecciones";
 import {
   contarPorArchivo,
@@ -19,6 +20,7 @@ import {
   mensajeError,
 } from "@/src/presentation/colecciones/ui";
 import { formatearNumero, nombreArchivo } from "@/src/presentation/colecciones/formato";
+import { ListaDocumentos } from "@/src/presentation/documentos/lista-documentos";
 import { WorkspaceNav } from "@/src/presentation/workspace-nav";
 
 export const metadata: Metadata = { title: "Colección | knowIA" };
@@ -81,7 +83,7 @@ async function DetalleColeccion({
 
   let datos;
   try {
-    const [resumen, archivos, pagina] = await Promise.all([
+    const [resumen, archivos, pagina, documentos] = await Promise.all([
       obtenerColeccion(name),
       contarPorArchivo(name),
       listarPuntos(name, {
@@ -89,8 +91,9 @@ async function DetalleColeccion({
         offset,
         limite: LIMITE_PUNTOS,
       }),
+      gestionarDocumentos.listar(name),
     ]);
-    datos = { resumen, archivos, pagina };
+    datos = { resumen, archivos, pagina, documentos };
   } catch (error) {
     return (
       <TarjetaError
@@ -101,7 +104,7 @@ async function DetalleColeccion({
     );
   }
 
-  const { resumen, archivos, pagina } = datos;
+  const { resumen, archivos, pagina, documentos } = datos;
   const maximo = archivos.reduce(
     (mayor, archivoActual) => Math.max(mayor, archivoActual.cantidad),
     0,
@@ -155,6 +158,27 @@ async function DetalleColeccion({
       </div>
 
       <section className="rounded-card border border-line bg-surface p-5 shadow-card">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold text-brand-900">Documentos indexados</h2>
+          <p className="text-xs text-ink-subtle">
+            {formatearNumero(documentos.documentos.length)} documentos ·{" "}
+            {formatearNumero(documentos.totalPuntos)} fragmentos
+          </p>
+        </div>
+        <p className="mt-1 text-sm text-ink-muted">
+          Cada documento reúne sus chunks; al eliminarlo se retiran todos sus
+          fragmentos de esta colección en Qdrant.
+        </p>
+        <div className="mt-5">
+          <ListaDocumentos
+            documentos={documentos.documentos}
+            coleccionFiltro={name}
+            truncado={documentos.truncado}
+          />
+        </div>
+      </section>
+
+      <section className="mt-6 rounded-card border border-line bg-surface p-5 shadow-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold text-brand-900">Fragmentos por archivo</h2>
           <p className="text-xs text-ink-subtle">
