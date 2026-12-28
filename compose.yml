@@ -59,15 +59,23 @@ services:
       BACKEND_URL: ${BACKEND_URL:-http://localhost:8000}
       REDIRECT_URI: ${REDIRECT_URI:-http://localhost:8000/auth/github/callback}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      BASE_DOCUMENTAL_DIR: /BaseDocumental
       # Servicios internos de la red de Docker
       QDRANT_URL: http://qdrant:6333
       QDRANT_API_KEY: ${QDRANT_API_KEY:-}
       OLLAMA_BASE_URL: http://modelo:11434
+      # Las actas de Obsidian se almacenan solo en BaseDocumental/desarrollo.
+      OBSIDIAN_ACTAS_DIR: /BaseDocumental/desarrollo
     ports:
       - "8000:8000"
     volumes:
       - backend_data:/app/data
       - backend_logs:/app/logs
+      # La ruta host se configura desde BASE_DOCUMENTAL_DIR en el .env raíz.
+      # Incluye las copias de Markdown y las actas en BaseDocumental/desarrollo.
+      - type: bind
+        source: ${BASE_DOCUMENTAL_DIR:-../BaseDocumental}
+        target: /BaseDocumental
     healthcheck:
       test:
         [

@@ -4,6 +4,7 @@ from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+REPO_DIR = BASE_DIR.parent
 DEFAULT_OBSIDIAN_ACTAS_DIR = (
     Path.home() / "Obsidian_Dev_Logs" / "knowIA" / "Actas"
 )
@@ -12,12 +13,13 @@ DEFAULT_OBSIDIAN_ACTAS_DIR = (
 class Settings(BaseSettings):
     """Configuración del servicio.
 
-    Solo las direcciones de Qdrant se leen del entorno. El resto de valores
-    (timeout, colección, ingesta y arranque) están fijados en el código.
+    La configuración de entorno se lee desde el archivo ``.env`` de la raíz.
+    El resto de valores (timeout, colección, ingesta y arranque) están fijados
+    en el código.
     """
 
     model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
+        env_file=REPO_DIR / ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -35,6 +37,12 @@ class Settings(BaseSettings):
         / "Obsidian_Dev_Logs"
         / "knowIA"
         / "Actas"
+    )
+
+    # --- Copia local de los Markdown convertidos (BASE_DOCUMENTAL_DIR) ---
+    # Si no se configura, queda un nivel por encima de la raíz del repositorio.
+    base_documental_dir: Path = Field(
+        default_factory=lambda: BASE_DIR.parent.parent / "BaseDocumental"
     )
 
     @field_validator("qdrant_url", mode="before")
@@ -79,6 +87,14 @@ class Settings(BaseSettings):
             return Path.home() / "Obsidian_Dev_Logs" / "knowIA" / "Actas"
         ruta = Path(str(valor)).expanduser()
         return ruta if ruta.is_absolute() else (BASE_DIR / ruta)
+
+    @field_validator("base_documental_dir", mode="before")
+    @classmethod
+    def _directorio_base_documental(cls, valor: object) -> Path:
+        if valor is None or (isinstance(valor, str) and not valor.strip()):
+            return BASE_DIR.parent.parent / "BaseDocumental"
+        ruta = Path(str(valor)).expanduser()
+        return ruta if ruta.is_absolute() else (BASE_DIR.parent / ruta).resolve()
 
 
 @lru_cache(maxsize=1)

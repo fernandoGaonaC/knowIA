@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.settings import Settings
 from app.rag.ingestion import loader
 from app.rag.vectordb import vector_store
 from app.rag.vectordb.qdrant_rest import (
@@ -182,16 +183,33 @@ def _puntos_de_actas(cliente: QdrantEnMemoria) -> list[dict]:
     return puntos
 
 
+def _configuracion_temporal(tmp_path: Path) -> Settings:
+    """Configura BaseDocumental dentro de tmp_path para no escribir en disco real."""
+    return Settings(
+        _env_file=None,
+        base_documental_dir=tmp_path / "BaseDocumental",
+    )
+
+
+def _carpeta_actas(tmp_path: Path) -> Path:
+    origen = tmp_path / "Obsidian" / "Actas"
+    origen.mkdir(parents=True, exist_ok=True)
+    return origen
+
+
 def test_sync_ingesta_acta_nueva_con_metadatos(tmp_path: Path, entorno_rag):
     cliente, llamadas = entorno_rag
-    acta = tmp_path / "Acta_knowIA_2026-12-16_09-00.md"
+    origen = _carpeta_actas(tmp_path)
+    acta = origen / "Acta_knowIA_2026-12-16_09-00.md"
     acta.write_text(ACTA, encoding="utf-8")
 
-    resumen = sync_obsidian_actas(tmp_path)
+    resumen = sync_obsidian_actas(origen, settings=_configuracion_temporal(tmp_path))
 
     assert resumen == ResumenSyncActas(procesadas=(acta.name,))
     assert len(llamadas) == 1
     assert cliente.upsert_calls >= 1
+    copia = tmp_path / "BaseDocumental" / "desarrollo" / acta.name
+    assert copia.read_text(encoding="utf-8") == ACTA
 
     coleccion = "actas_desarrollo__fake_model_4"
     assert coleccion in cliente.collections
@@ -217,16 +235,18 @@ def test_sync_ingesta_acta_nueva_con_metadatos(tmp_path: Path, entorno_rag):
 
 def test_sync_omite_acta_sin_cambios_sin_embeber(tmp_path: Path, entorno_rag):
     cliente, llamadas = entorno_rag
-    acta = tmp_path / "Acta_knowIA_2026-12-16_09-00.md"
+    origen = _carpeta_actas(tmp_path)
+    configuracion = _configuracion_temporal(tmp_path)
+    acta = origen / "Acta_knowIA_2026-12-16_09-00.md"
     acta.write_text(ACTA, encoding="utf-8")
 
-    primera = sync_obsidian_actas(tmp_path)
+    primera = sync_obsidian_actas(origen, settings=configuracion)
     assert primera.procesadas == (acta.name,)
     assert len(llamadas) == 1
     upserts_primera = cliente.upsert_calls
     puntos_primera = _puntos_de_actas(cliente)
 
-    segunda = sync_obsidian_actas(tmp_path)
+    segunda = sync_obsidian_actas(origen, settings=configuracion)
 
     assert segunda.procesadas == ()
     assert segunda.omitidas == (acta.name,)
@@ -234,15 +254,21 @@ def test_sync_omite_acta_sin_cambios_sin_embeber(tmp_path: Path, entorno_rag):
     assert len(llamadas) == 1
     assert cliente.upsert_calls == upserts_primera
     assert _puntos_de_actas(cliente) == puntos_primera
+    # La copia local se mantiene aunque el acta ya estuviera indexada.
+    assert (
+        tmp_path / "BaseDocumental" / "desarrollo" / acta.name
+    ).read_text(encoding="utf-8") == ACTA
 
 
 def test_sync_reindexa_acta_modificada_y_elimina_vectores_previos(
     tmp_path: Path, entorno_rag
 ):
     cliente, llamadas = entorno_rag
-    acta = tmp_path / "Acta_knowIA_2026-12-16_09-00.md"
+    origen = _carpeta_actas(tmp_path)
+    configuracion = _configuracion_temporal(tmp_path)
+    acta = origen / "Acta_knowIA_2026-12-16_09-00.md"
     acta.write_text(ACTA, encoding="utf-8")
-    sync_obsidian_actas(tmp_path)
+    sync_obsidian_actas(origen, settings=configuracion)
 
     coleccion = "actas_desarrollo__fake_model_4"
     # Simula un vector huérfano de una indexación anterior del mismo archivo.
@@ -262,10 +288,13 @@ def test_sync_reindexa_acta_modificada_y_elimina_vectores_previos(
         "Se actualizo la sincronizacion de actas",
     )
     acta.write_text(acta_modificada, encoding="utf-8")
-    resumen = sync_obsidian_actas(tmp_path)
+    resumen = sync_obsidian_actas(origen, settings=configuracion)
 
     assert resumen.procesadas == (acta.name,)
     assert len(llamadas) == 2
+    assert (
+        tmp_path / "BaseDocumental" / "desarrollo" / acta.name
+    ).read_text(encoding="utf-8") == acta_modificada
     puntos = _puntos_de_actas(cliente)
     assert puntos
     assert all(punto["id"] != "stale" for punto in puntos)
@@ -280,19 +309,25 @@ def test_sync_reindexa_acta_modificada_y_elimina_vectores_previos(
 
 
 def test_sync_directorio_inexistente_no_falla(tmp_path: Path):
-    resumen = sync_obsidian_actas(tmp_path / "no_existe")
+    resumen = sync_obsidian_actas(
+        tmp_path / "no_existe", settings=_configuracion_temporal(tmp_path)
+    )
     assert resumen == ResumenSyncActas()
 
 
 def test_sync_directorio_sin_actas_no_falla(tmp_path: Path):
-    resumen = sync_obsidian_actas(tmp_path)
+    resumen = sync_obsidian_actas(
+        _carpeta_actas(tmp_path), settings=_configuracion_temporal(tmp_path)
+    )
     assert resumen == ResumenSyncActas()
+    assert not (tmp_path / "BaseDocumental").exists()
 
 
-def test_sync_qdrant_no_disponible_devuelve_fallidas(
+def test_sync_qdrant_no_disponible_copia_igualmente(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    (tmp_path / "Acta.md").write_text(ACTA, encoding="utf-8")
+    origen = _carpeta_actas(tmp_path)
+    (origen / "Acta.md").write_text(ACTA, encoding="utf-8")
 
     class QdrantCaido(QdrantEnMemoria):
         def get_collections(self):  # type: ignore[override]
@@ -300,11 +335,64 @@ def test_sync_qdrant_no_disponible_devuelve_fallidas(
 
     monkeypatch.setattr(vector_store, "client", QdrantCaido())
 
-    resumen = sync_obsidian_actas(tmp_path)
+    resumen = sync_obsidian_actas(origen, settings=_configuracion_temporal(tmp_path))
 
     assert resumen.procesadas == ()
     assert resumen.fallidas
     assert "Qdrant aun iniciando" in resumen.fallidas[0][1]
+    copia = tmp_path / "BaseDocumental" / "desarrollo" / "Acta.md"
+    assert copia.read_text(encoding="utf-8") == ACTA
+
+
+def test_sync_con_actas_en_base_documental_no_copia_sobre_si_misma(
+    tmp_path: Path,
+    entorno_rag,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    cliente, llamadas = entorno_rag
+    configuracion = _configuracion_temporal(tmp_path)
+    origen = tmp_path / "BaseDocumental" / "desarrollo"
+    origen.mkdir(parents=True)
+    acta = origen / "Acta_knowIA_2026-12-16_09-00.md"
+    acta.write_text(ACTA, encoding="utf-8")
+
+    from app.services import obsidian_actas
+
+    def no_copiar(*_args, **_kwargs):
+        raise AssertionError("no debe copiar un acta que ya está en BaseDocumental")
+
+    monkeypatch.setattr(obsidian_actas, "guardar_copia_markdown", no_copiar)
+
+    resumen = sync_obsidian_actas(origen, settings=configuracion)
+
+    assert resumen.procesadas == (acta.name,)
+    assert len(llamadas) == 1
+    assert cliente.upsert_calls >= 1
+    assert acta.read_text(encoding="utf-8") == ACTA
+
+
+def test_sync_continua_si_falla_copia_base_documental(
+    tmp_path: Path,
+    entorno_rag,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    cliente, llamadas = entorno_rag
+    origen = _carpeta_actas(tmp_path)
+    acta = origen / "Acta_knowIA_2026-12-16_09-00.md"
+    acta.write_text(ACTA, encoding="utf-8")
+
+    from app.services import obsidian_actas
+
+    def fallar(_texto, _nombre, _area, **_kwargs):
+        raise OSError("sin permisos")
+
+    monkeypatch.setattr(obsidian_actas, "guardar_copia_markdown", fallar)
+
+    resumen = sync_obsidian_actas(origen, settings=_configuracion_temporal(tmp_path))
+
+    assert resumen.procesadas == (acta.name,)
+    assert len(llamadas) == 1
+    assert cliente.upsert_calls >= 1
 
 
 def test_extraer_frontmatter_convierte_fechas_y_listas_a_json():

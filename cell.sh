@@ -8,8 +8,8 @@
 #
 # Qué hace:
 #   1. Detecta la raíz del repositorio Git y el nombre del proyecto.
-#   2. Crea ~/Obsidian_Dev_Logs/<PROYECTO>/{Actas,Sesiones_Pendientes} y el
-#      buffer oculto .temp_commits.log.
+#   2. Crea ~/Obsidian_Dev_Logs/<PROYECTO>/Sesiones_Pendientes, el buffer
+#      oculto .temp_commits.log y ../BaseDocumental/desarrollo para las actas.
 #   3. Instala los hooks .git/hooks/post-commit y .git/hooks/pre-push.
 #   4. Instala ~/Obsidian_Dev_Logs/<PROYECTO>/preparar_acta.py.
 #   5. Genera el agente .github/agents/acta-obsidian.agent.md (excluido de Git)
@@ -37,7 +37,8 @@ cd "$REPO_ROOT" || exit 1
 PROJECT_NAME="$(basename "$REPO_ROOT")"
 OBSIDIAN_BASE="${OBSIDIAN_DEV_LOGS_ROOT:-$HOME/Obsidian_Dev_Logs}"
 PROJECT_DIR="$OBSIDIAN_BASE/$PROJECT_NAME"
-ACTA_DIR="$PROJECT_DIR/Actas"
+BASE_DOCUMENTAL_ACTA_DIR="$(cd "$REPO_ROOT/.." && { pwd -W 2>/dev/null || pwd; })/BaseDocumental/desarrollo"
+ACTA_DIR="$BASE_DOCUMENTAL_ACTA_DIR"
 PENDING_DIR="$PROJECT_DIR/Sesiones_Pendientes"
 BUFFER="$PROJECT_DIR/.temp_commits.log"
 
@@ -50,7 +51,7 @@ esac
 
 # --- 2. Estructura de la bóveda de Obsidian ----------------------------------
 mkdir -p "$ACTA_DIR" "$PENDING_DIR" || {
-  printf 'ERROR: no se pudieron crear las carpetas en %s\n' "$PROJECT_DIR" >&2
+  printf 'ERROR: no se pudieron crear las carpetas de actas o pendientes\n' >&2
   exit 1
 }
 # touch no trunca: conserva los commits pendientes de pushes anteriores.
@@ -73,7 +74,7 @@ OBSIDIAN_BASE="${OBSIDIAN_DEV_LOGS_ROOT:-$HOME/Obsidian_Dev_Logs}"
 PROJECT_DIR="$OBSIDIAN_BASE/$PROJECT_NAME"
 BUFFER="$PROJECT_DIR/.temp_commits.log"
 
-mkdir -p "$PROJECT_DIR/Actas" "$PROJECT_DIR/Sesiones_Pendientes" 2>/dev/null || exit 0
+mkdir -p "$PROJECT_DIR/Sesiones_Pendientes" 2>/dev/null || exit 0
 
 HASH="$(git rev-parse --short HEAD 2>/dev/null)" || exit 0
 WHEN="$(date '+%Y-%m-%d %H:%M:%S %z')"
@@ -180,7 +181,7 @@ tipo: acta-sesion
 
 ## Guardado del acta
 
-- Cuando el prompt indique una ruta final (por ejemplo, `Actas/Acta_proyecto_AAAA-MM-DD_HH-MM.md`), guarda ahí el acta completa y no crees archivos adicionales.
+- Cuando el prompt indique una ruta final (por ejemplo, `BaseDocumental/desarrollo/Acta_proyecto_AAAA-MM-DD_HH-MM.md`), guarda ahí el acta completa y no crees archivos adicionales.
 - En ejecución headless, devuelve solo el Markdown completo del acta para que el worker lo guarde en la ruta indicada.
 - No modifiques el borrador original ni el código del repositorio.
 AGENT_MD_EOF
@@ -230,10 +231,21 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parent
 PROJECT_NAME = PROJECT_DIR.name
 PENDING_DIR = PROJECT_DIR / "Sesiones_Pendientes"
-ACTA_DIR = PROJECT_DIR / "Actas"
 BUFFER = PROJECT_DIR / ".temp_commits.log"
 WORKER_LOG = PROJECT_DIR / ".agent_worker.log"
 AGENT_REL_PATH = Path(".github") / "agents" / "acta-obsidian.agent.md"
+BASE_DOCUMENTAL_RAW = r"__BASE_DOCUMENTAL_DIR__"
+BASE_DOCUMENTAL_DIR = (
+    None
+    if BASE_DOCUMENTAL_RAW.startswith("__BASE_DOCUMENTAL")
+    else Path(BASE_DOCUMENTAL_RAW)
+)
+# Las actas finales se guardan unicamente en BaseDocumental/desarrollo.
+ACTA_DIR = (
+    BASE_DOCUMENTAL_DIR
+    if BASE_DOCUMENTAL_DIR is not None
+    else (PROJECT_DIR / "Actas")
+)
 
 PROMPT_TEMPLATE = """\
 Actúa como un Arquitecto de Software y redactor técnico. A partir de los datos de commits que aparecen al final de este archivo, redacta el ACTA DE SESIÓN de desarrollo del proyecto "{proyecto}" en Markdown para Obsidian.
@@ -244,7 +256,7 @@ REGLAS DE SALIDA
 - No inventes cambios, autores, ramas ni funcionalidades: usa solo la evidencia capturada.
 - Conserva los hashes de commit entre backticks (`abc1234`).
 - Normaliza las rutas de archivos a barras "/" y no incluyas rutas absolutas.
-- El acta debe poder guardarse como Actas/Acta_{proyecto}_AAAA-MM-DD_HH-MM.md.
+- El acta debe poder guardarse como BaseDocumental/desarrollo/Acta_{proyecto}_AAAA-MM-DD_HH-MM.md.
 
 ESTRUCTURA OBLIGATORIA
 1. Frontmatter YAML al inicio, delimitado por ---, con exactamente estas claves:
@@ -388,7 +400,7 @@ def build_markdown(commits: list[dict], now: datetime) -> str:
         "> [!info] Cómo se procesa este borrador",
         "> 1. Un worker en segundo plano intenta redactar el acta con `copilot`/`gh copilot` o `code chat`.",
         "> 2. Si no hay CLI disponible, se abre este archivo en VS Code como último recurso.",
-        "> 3. El acta final se guarda en `Actas/` y este borrador se elimina si la inferencia tiene éxito.",
+        "> 3. El acta final se guarda en `BaseDocumental/desarrollo/` y este borrador se elimina si la inferencia tiene éxito.",
         "> 4. Revisa los enlaces `[[...]]` y los datos antes de publicar en Obsidian.",
         "",
         "## Prompt de instrucciones para el agente Copilot",
@@ -902,7 +914,7 @@ def main() -> int:
         print("[Obsidian] Abriendo el borrador en Visual Studio Code...")
     else:
         print(f"[Obsidian] Abre manualmente el archivo o ejecuta: code \"{target}\"")
-    print("[Obsidian] Adjúntalo en Copilot Chat y guarda el acta en Actas/.")
+    print("[Obsidian] Adjúntalo en Copilot Chat y guarda el acta en BaseDocumental/desarrollo/.")
     return 0
 
 
@@ -917,6 +929,10 @@ if __name__ == "__main__":
         print(f"[Obsidian] Error inesperado: {exc}", file=sys.stderr)
         sys.exit(1)
 PREPARAR_ACTA_PY
+
+# Ruta de actas en BaseDocumental/desarrollo (hermano de la raíz del repo).
+sed -i.bak "s|__BASE_DOCUMENTAL_DIR__|${BASE_DOCUMENTAL_ACTA_DIR}|g" "$PROJECT_DIR/preparar_acta.py" 2>/dev/null \
+  && rm -f "$PROJECT_DIR/preparar_acta.py.bak"
 
 # --- 7. Hook pre-push ---------------------------------------------------------
 cat > "$HOOKS_DIR/pre-push" <<'PRE_PUSH_HOOK'
@@ -983,9 +999,9 @@ printf '==============================================================\n'
 printf ' Proyecto        : %s\n' "$PROJECT_NAME"
 printf ' Raíz Git        : %s\n' "$REPO_ROOT"
 printf ' Bóveda Obsidian : %s\n' "$PROJECT_DIR"
-printf '   ├── Actas                : %s\n' "$ACTA_DIR"
 printf '   ├── Sesiones_Pendientes  : %s\n' "$PENDING_DIR"
 printf '   └── .temp_commits.log    : %s\n' "$BUFFER"
+printf ' Actas finales   : %s\n' "$ACTA_DIR"
 printf ' Hooks           : %s/post-commit\n' "$HOOKS_DIR"
 printf '                   %s/pre-push\n' "$HOOKS_DIR"
 printf ' Script Python   : %s/preparar_acta.py\n' "$PROJECT_DIR"
@@ -993,6 +1009,6 @@ printf ' Worker log      : %s/.agent_worker.log\n' "$PROJECT_DIR"
 printf ' Agente Copilot  : %s\n' "$AGENT_MD"
 printf '%s\n' '--------------------------------------------------------------'
 printf ' Flujo: commit -> buffer -> git push -> borrador -> worker\n'
-printf '        -> acta final automática en Actas/ -> Obsidian\n'
+printf '        -> acta final automática en BaseDocumental/desarrollo/\n'
 printf '==============================================================\n\n'
 exit 0

@@ -1,6 +1,6 @@
 # Copilot Instructions
 
-knowIA is a Spanish-language AI chatbox monorepo. The frontend and backend are separate applications; `compose.yml` currently starts only the Qdrant vector database.
+knowIA is a Spanish-language AI chatbox monorepo. The frontend and backend are separate applications; `compose.yml` defines their shared local services.
 
 ## Build, test, and lint
 
@@ -23,7 +23,7 @@ python -m unittest discover -s tests
 python -m unittest discover -s tests -p test_chat_orquestador.py
 ```
 
-Start local infrastructure from the repository root with `docker compose up -d qdrant`. `Backend/.env` supplies backend settings and should not be committed or printed.
+Start local infrastructure from the repository root with `docker compose up -d qdrant`. The repository-root `.env` supplies backend, frontend, and Compose settings; never commit or print its values.
 
 The Copilot SDK path needs the GitHub Copilot CLI available (`copilot --version`); install `@github/copilot` or point `COPILOT_CLI_PATH` at the binary. Local embeddings still need Ollama with `nomic-embed-text`.
 
@@ -40,6 +40,6 @@ The Copilot SDK path needs the GitHub Copilot CLI available (`copilot --version`
 - Backend identifiers and user-facing messages are predominantly Spanish. Preserve the existing domain vocabulary and route conventions when extending features.
 - Keep FastAPI routes thin and put document processing, storage, and other use-case logic in the service layer. Translate expected external-service failures into the existing domain/HTTP error patterns.
 - Keep the frontend boundaries intact: presentation calls application use cases, which depend on domain contracts; infrastructure implements those contracts and is wired in `src/composition.ts`.
-- Backend configuration is loaded from `Backend/.env`; frontend API calls use `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). GitHub Models and Qdrant endpoints/models are configurable through backend environment variables.
+- Backend and frontend configuration is loaded from the repository-root `.env`; frontend API calls use `NEXT_PUBLIC_API_URL` (default `http://localhost:8000`). GitHub Models and Qdrant endpoints/models are configurable through that shared environment.
 - `Backend/requirements.txt` pins dependencies with `==`; preserve exact pins when changing that manifest.
 - Before changing frontend code, read the relevant guide under `frontend/node_modules/next/dist/docs/`. Next.js 16 has breaking changes, and `frontend/AGENTS.md` is generated again by `next dev`; retain its generated guidance block.

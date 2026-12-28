@@ -26,10 +26,12 @@ from app.rag.ingestion.loader import (
 )
 from app.rag.ingestion.nombres import normalizar_area
 from app.rag.vectordb import vector_store
+from app.services.base_documental import guardar_copia_markdown
 
 logger = logging.getLogger(__name__)
 
 AREA_ACTAS = "actas_desarrollo"
+AREA_BASE_DOCUMENTAL_ACTAS = "desarrollo"
 _PREFIJO_COLECCION_ACTAS = f"{normalizar_area(AREA_ACTAS)}__"
 _CAMPOS_FRONTMATTER = ("proyecto", "fecha", "autores", "ramas", "tipo")
 _FRONTMATTER_RE = re.compile(
@@ -178,6 +180,41 @@ def _escanear_actas(directorio: Path) -> list[Path]:
     return archivos
 
 
+def _copiar_acta_a_base_documental(
+    archivo: Path,
+    configuracion: Settings,
+) -> Path | None:
+    """Copia un acta a ``BaseDocumental/desarrollo`` sin afectar el sync."""
+    try:
+        texto = archivo.read_text(encoding="utf-8")
+        destino = guardar_copia_markdown(
+            texto,
+            archivo.name,
+            AREA_BASE_DOCUMENTAL_ACTAS,
+            directorio=configuracion.base_documental_dir,
+        )
+    except Exception:  # noqa: BLE001 - la copia nunca debe tumbar la sincronizacion
+        logger.exception(
+            "obsidian.actas.error_copia_base_documental archivo=%s", archivo
+        )
+        return None
+
+    if destino is None:
+        logger.error(
+            "obsidian.actas.copia_base_documental_fallida archivo=%s destino=%s",
+            archivo,
+            configuracion.base_documental_dir / AREA_BASE_DOCUMENTAL_ACTAS,
+        )
+        return None
+
+    logger.info(
+        "obsidian.actas.copia_base_documental archivo=%s destino=%s",
+        archivo,
+        destino,
+    )
+    return destino
+
+
 def sync_obsidian_actas(
     directorio: Path | str | None = None,
     *,
@@ -189,8 +226,8 @@ def sync_obsidian_actas(
     chunking, embeddings y Qdrant REST) es síncrono. El arranque de FastAPI la
     invoca mediante ``asyncio.to_thread`` para no bloquear el event loop.
     """
+    configuracion = settings or get_settings()
     if directorio is None:
-        configuracion = settings or get_settings()
         ruta = configuracion.obsidian_actas_dir
     else:
         ruta = Path(directorio).expanduser()
@@ -203,6 +240,16 @@ def sync_obsidian_actas(
 
     if not archivos:
         return ResumenSyncActas()
+
+    # Si las actas ya viven directamente en BaseDocumental/desarrollo, no hace
+    # falta copiarlas sobre si mismas. Para fuentes externas (p. ej. una boveda
+    # de Obsidian) se mantiene la copia local independiente de Qdrant.
+    carpeta_desarrollo = (
+        configuracion.base_documental_dir / AREA_BASE_DOCUMENTAL_ACTAS
+    ).resolve()
+    if ruta.resolve() != carpeta_desarrollo:
+        for archivo in archivos:
+            _copiar_acta_a_base_documental(archivo, configuracion)
 
     try:
         colecciones = _colecciones_actas()

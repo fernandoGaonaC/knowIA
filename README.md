@@ -83,7 +83,7 @@ gh copilot
 code chat
 ```
 
-No necesitas copiar un token de Copilot a `Backend/.env`. Para el chat RAG, la
+No necesitas copiar un token de Copilot al archivo `.env`. Para el chat RAG, la
 sesión de Copilot SDK utiliza el OAuth de la GitHub App configurada más abajo.
 Para generar actas locales, el worker usa la autenticación de la consola que
 haya iniciado sesión en Copilot o GitHub CLI.
@@ -119,7 +119,13 @@ HttpOnly del navegador.
 7. En la página de la aplicación copia el **Client ID**.
 8. En **Client secrets**, pulsa **Generate a new client secret** y copia el
    secreto inmediatamente.
-9. Crea `Backend/.env` con los valores obtenidos:
+9. Desde la raíz del repositorio, crea `.env` a partir de `.env.example`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Completa los valores de la GitHub App y configura las URLs necesarias:
 
 ```dotenv
 GITHUB_APP_CLIENT_ID="TU_CLIENT_ID"
@@ -129,23 +135,21 @@ FRONTEND_URL="http://localhost:3000"
 BACKEND_URL="http://localhost:8000"
 REDIRECT_URI="http://localhost:8000/auth/github/callback"
 FRONTEND_AUTH_REDIRECT="/"
-
 CORS_ORIGINS=""
 
+NEXT_PUBLIC_API_URL="http://localhost:8000"
+API_URL="http://localhost:8000"
 QDRANT_URL="http://localhost:6333"
-QDRANT_TIMEOUT=10
-
+QDRANT_API_KEY=""
+BASE_DOCUMENTAL_DIR="../BaseDocumental"
 OLLAMA_BASE_URL="http://localhost:11434"
-OLLAMA_EMBEDDINGS_MODEL="nomic-embed-text"
-
-COPILOT_CHAT_MODEL="auto"
-COPILOT_MODEL="claude-sonnet-4.5"
-LLM_TIMEOUT=120
-COPILOT_CLI_PATH=""
+OBSIDIAN_ACTAS_DIR=""
 ```
 
-No uses comillas alrededor de rutas si no las necesitas y no confirmes
-`Backend/.env` en Git. El archivo está excluido mediante `.gitignore`.
+No confirmes `.env` en Git. El archivo está excluido mediante `.gitignore`.
+Backend, frontend y Docker Compose leen la configuración desde este archivo de
+la raíz. `BASE_DOCUMENTAL_DIR` acepta una ruta absoluta o una ruta relativa a la
+raíz del repositorio.
 
 Para publicar knowIA en otro dominio, reemplaza las URLs públicas de
 `FRONTEND_URL`, `BACKEND_URL` y `REDIRECT_URI`, y registra exactamente el mismo
@@ -192,17 +196,13 @@ npm install
 npm run dev
 ```
 
-Abre `http://localhost:3000`. Si Next.js se ejecuta fuera de localhost o si el
-backend usa otro puerto, crea `frontend/.env.local`:
-
-```dotenv
-NEXT_PUBLIC_API_URL="http://localhost:8000"
-API_URL="http://localhost:8000"
-```
+Abre `http://localhost:3000`. Si cambian las direcciones, actualiza
+`NEXT_PUBLIC_API_URL` y `API_URL` en el `.env` de la raíz.
 
 `NEXT_PUBLIC_API_URL` se usa en las llamadas del navegador.
 `API_URL` permite que el servidor de Next.js valide la sesión sin exponer el
-token al navegador.
+token al navegador. No crees archivos `.env` separados dentro de `frontend/` o
+`Backend/`.
 
 ## Generar actas de sesiones de codificación
 
@@ -244,8 +244,8 @@ La instalación es idempotente y crea o actualiza:
 Por defecto, los documentos se guardan fuera del repositorio en:
 
 ```text
-~/Obsidian_Dev_Logs/<nombre-del-proyecto>/Actas/
 ~/Obsidian_Dev_Logs/<nombre-del-proyecto>/Sesiones_Pendientes/
+../BaseDocumental/desarrollo/   (actas finales)
 ```
 
 Puedes cambiar la raíz con `OBSIDIAN_DEV_LOGS_ROOT` antes de ejecutar el
@@ -264,7 +264,7 @@ git commit
   -> intenta copilot
   -> intenta gh copilot
   -> como alternativa intenta code chat
-  -> guarda el acta final en Actas/
+  -> guarda el acta final en ../BaseDocumental/desarrollo/
   -> elimina el borrador si la generación terminó correctamente
 ```
 
@@ -384,7 +384,7 @@ npm run lint
 ### `config` al iniciar sesión
 
 `GITHUB_APP_CLIENT_ID` o `GITHUB_APP_CLIENT_SECRET` no están disponibles en
-`Backend/.env`, o el backend se inició desde un directorio distinto.
+`.env` en la raíz, o el backend se inició desde un directorio distinto.
 
 ### `state` al volver de GitHub
 
