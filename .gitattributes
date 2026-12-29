@@ -1,3 +1,4 @@
 # Scripts de trazabilidad: conservar LF para que el shebang funcione en
 # Git Bash, Linux y macOS (el repo se usa en Windows con core.autocrlf=true).
 cell.sh text eol=lf
+*.sh text eol=lf

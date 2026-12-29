@@ -158,7 +158,17 @@ separalos por comas en `CORS_ORIGINS`.
 
 ## Instalación local
 
-Desde la raíz del repositorio, inicia Qdrant y Ollama:
+### Despliegue completo con Docker
+
+Para construir y levantar todo el proyecto (Qdrant, Ollama, backend y frontend) con
+validación de `.env`, espera de salud y smoke tests, ejecuta desde la raíz:
+
+```powershell
+.\scripts\deploy.ps1
+```
+
+En Linux/macOS/Git Bash: `bash scripts/deploy.sh`. Si prefieres usar Docker Compose
+directamente, inicia Qdrant y Ollama con:
 
 ```powershell
 docker compose up -d

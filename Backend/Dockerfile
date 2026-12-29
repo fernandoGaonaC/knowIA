@@ -21,7 +21,9 @@ RUN pip install --upgrade pip \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --chown=app:app . .
-RUN chmod +x /app/docker-entrypoint.sh \
+# Normaliza finales de línea por si el checkout en Windows introduce CRLF.
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh \
+    && chmod +x /app/docker-entrypoint.sh \
     && mkdir -p /app/data /app/logs \
     && chown -R app:app /app /home/app
 
